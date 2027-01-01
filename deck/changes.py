@@ -31,7 +31,7 @@ def by_bar(rows, numbers):
 def report(data):
     """The changed bars of the newest version as text, or why there are none to tell."""
     if len(data["editions"]) < 2:
-        return "There is no version before it to compare with."
+        return "The deck can show this version. There is no version before it to compare with."
     before, after = data["editions"][-2:]
     old, new = (by_bar(version["rows"], data["numbers"]) for version in (before, after))
     lines = [f"{after['label']} against {before['label']}:"]
