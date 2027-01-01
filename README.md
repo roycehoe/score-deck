@@ -1,19 +1,16 @@
 # Score deck
 
-Plays a recording and a string quartet made from it, in step, over the quartet's score. Switch between the two at any bar, quote the place to an agent and say what you want there. The agent writes the music, so the page has no tools for it. Its piano is for finding the note to ask for.
+A tool to help you arrange music for a string quartet.
 
-```
-python3 score_deck.py FOLDER
-```
+![Bar 12 of the nocturne in Second try, with a fast run in violin 1 in red and "Red notes changed from First try" on the display](docs/deck.png)
 
-It needs Python 3.9 or later and ffmpeg. [docs/folder.md](docs/folder.md) says what goes in the folder and how an agent changes the notes. [examples/nocturne](examples/nocturne/README.md) is a piece to try.
+## How you use it
 
-## What is where
+1. Copy this repo onto your computer and start an agent that can edit files in it, such as Claude or Astra.
+2. Name your music folder.
+3. Tell it to read [docs/folder.md](docs/folder.md).
 
-- `score_deck.py` opens a folder in the browser. `find_timing.py` works out where the beats are in a recording.
-- `deck/` reads the folder and builds the page, and `page/` is the page. `sounds/` holds the strings it plays with.
-- `t3/` shows the same page inside a T3 Code thread. The deck runs without it.
-- `tests/` runs with `node tests/music.mjs && node --test --test-concurrency=4 tests/*.test.mjs`. It needs Node 22 and the headless browser that `npx playwright install chromium` fetches.
+Then paste the music you want transcribed into the chat. Start working from there to pick out the voicings in the original scoring that AI is unable to pick up.
 
 ## Licence
 

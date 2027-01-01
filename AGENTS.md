@@ -1,6 +1,6 @@
 # Score deck
 
-Private for now. It will be public later, with its whole history, so treat every commit as public.
+This repo is public, with its whole history. Anything committed here stays readable, even after it is deleted.
 
 - Never commit a recording, a score still in copyright, or anyone's private notes. Tests and examples use music in the public domain.
 - The deck takes a recording, one or more versions of a string quartet, and the time of each bar in the recording. Its code doesn't transcribe or arrange. The agent in the chat does, and [docs/folder.md](docs/folder.md) tells it how to start from a recording alone.
