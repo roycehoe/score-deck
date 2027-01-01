@@ -1,6 +1,6 @@
 # Nocturne
 
-The third movement of Borodin's String Quartet No. 2, to try the desk with.
+The third movement of Borodin's String Quartet No. 2, to try the deck with.
 
 - `1 Score.musicxml` is from [OpenScore String Quartets](https://github.com/OpenScore/StringQuartets), which are CC0. This is the Notturno alone, taken out of the whole quartet.
 - `timing.csv` was made by `find_timing.py` from the recording below. Nobody has corrected it by ear.
@@ -8,5 +8,5 @@ The third movement of Borodin's String Quartet No. 2, to try the desk with.
 
 ```
 curl -L -o examples/nocturne/recording.mp3 "https://archive.org/download/MusopenCollectionAsFlac/Borodin_StringQuartetNo.2inDMajor/AlexanderBorodin-StringQuartetNo.2InDMajor-03-NocturneAndante.mp3"
-python3 score_desk.py examples/nocturne
+python3 score_deck.py examples/nocturne
 ```

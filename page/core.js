@@ -1,6 +1,6 @@
 "use strict";
-// The music behind the desk, with no page in it, so node can test it.
-// Times are whole units, Q to a quarter note, as in desk/timing.py. Bars and beats count from 1, in the order they are played.
+// The music behind the deck, with no page in it, so node can test it.
+// Times are whole units, Q to a quarter note, as in deck/timing.py. Bars and beats count from 1, in the order they are played.
 const Core = (() => {
 const Q = 20160;
 const PLAYERS = ["violin1", "violin2", "viola", "cello"];

@@ -1,9 +1,9 @@
-"""Pastes for the desk, so Quote writes in T3's message box.
+"""Pastes for the deck, so Quote writes in T3's message box.
 
 T3 gives a page no way to write there, but it takes a paste made anywhere in its window. The page copies its
 line, hands the keyboard to T3 and asks this for the paste, at an address that only this computer can reach and
 only the page knows. It is given no text and sends nothing. It runs apart from server.py, because T3 stops that
-one while a desk is still open, and it ends after twelve hours without a call.
+one while a deck is still open, and it ends after twelve hours without a call.
 """
 
 import hashlib
@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 HERE = Path(__file__).resolve().parent
-BUILT = Path(os.environ.get("SCORE_DESK_BUILT", Path.home() / ".cache/score-desk/t3"))
+BUILT = Path(os.environ.get("SCORE_DECK_BUILT", Path.home() / ".cache/score-deck/t3"))
 SWIFT, HELPER, RUNNING = HERE / "paste.swift", BUILT / "paste", BUILT / "paster.json"
 PASTE = os.environ.get("PASTE_WITH", str(HELPER))  # The tests put a stand-in here, so they never press a key.
 IDLE = 12 * 3600
@@ -51,7 +51,7 @@ def answers(at):
         return False
 
 
-class Desk(BaseHTTPRequestHandler):
+class Deck(BaseHTTPRequestHandler):
     token, last = secrets.token_urlsafe(16), time.monotonic()
 
     def do_GET(self):
@@ -60,7 +60,7 @@ class Desk(BaseHTTPRequestHandler):
             return self.answer(200, {})
         if self.path != f"/{self.token}/paste":
             return self.answer(404, None)
-        Desk.last = time.monotonic()
+        Deck.last = time.monotonic()
         self.answer(200, {"pasted": subprocess.run([PASTE]).returncode == 0})
 
     def answer(self, status, found):
@@ -76,10 +76,10 @@ class Desk(BaseHTTPRequestHandler):
 
 
 def main():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Desk)
-    print(f"http://127.0.0.1:{server.server_port}/{Desk.token}", flush=True)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Deck)
+    print(f"http://127.0.0.1:{server.server_port}/{Deck.token}", flush=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    while time.monotonic() - Desk.last < IDLE:
+    while time.monotonic() - Deck.last < IDLE:
         time.sleep(1)
 
 

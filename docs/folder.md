@@ -1,6 +1,6 @@
 # A folder of music
 
-The desk opens one folder. It reads the files in it and never changes them.
+The deck opens one folder. It reads the files in it and never changes them.
 
 ```
 my-piece/
@@ -10,7 +10,7 @@ my-piece/
   timing.csv               when each beat happens in the recording
 ```
 
-Open it with `python3 score_desk.py my-piece`. It needs Python 3.9 or later and ffmpeg, and opens in the browser.
+Open it with `python3 score_deck.py my-piece`. It needs Python 3.9 or later and ffmpeg, and opens in the browser.
 
 ## The files
 
@@ -22,7 +22,7 @@ Open it with `python3 score_desk.py my-piece`. It needs Python 3.9 or later and 
 - All versions have the same bars. One whose bars differ from the newest is left out.
 - Bar 1 is the first bar in the file, whatever number the score prints there.
 - Rehearsal marks become the places the Theme keys go to, so "Chorus" is more use than "A".
-- Chord symbols show over the score. Without them, the desk names the chords from the notes.
+- Chord symbols show over the score. Without them, the deck names the chords from the notes.
 
 **timing.csv** says where the score is in the recording:
 
@@ -33,17 +33,17 @@ bar,beat,seconds
 2,1,2.90
 ```
 
-Beats count quarter notes from 1, whatever the meter, so the second dotted beat of a 6/8 bar is beat 2.5. Not every beat needs a row, because the desk spreads the time evenly between two rows. Without the file the desk guesses from the tempo marks, and says so on its display.
+Beats count quarter notes from 1, whatever the meter, so the second dotted beat of a 6/8 bar is beat 2.5. Not every beat needs a row, because the deck spreads the time evenly between two rows. Without the file the deck guesses from the tempo marks, and says so on its display.
 
-Where the recording takes a repeat, list the bars again in the order they are played, under the numbers they have in the score. After bar 8 comes bar 1 again, at a later time. Where the recording leaves the repeat out, so does the file, and the desk plays and shows the bars in the order the file gives.
+Where the recording takes a repeat, list the bars again in the order they are played, under the numbers they have in the score. After bar 8 comes bar 1 again, at a later time. Where the recording leaves the repeat out, so does the file, and the deck plays and shows the bars in the order the file gives.
 
 `python3 find_timing.py my-piece` writes the file by matching the recording's sound to the newest version, and works out which repeats the recording takes. It needs numpy, and a version that follows the recording bar for bar. Turn the metronome on and listen to check it. Where the clicks drift, correct the rows there.
 
-**A finished performance** of the newest version can go in too, as a sound file with the same name, such as `2 Second try.mp3`. Without one, the desk plays the notes itself.
+**A finished performance** of the newest version can go in too, as a sound file with the same name, such as `2 Second try.mp3`. Without one, the deck plays the notes itself.
 
 ## For an agent
 
-The desk has no way to write notes, on purpose. The person listens, says what they want and you write it. The piano on the desk is there for them to find the note they mean, and the red notes are there for them to check what you did.
+The deck has no way to write notes, on purpose. The person listens, says what they want and you write it. The piano on the deck is there for them to find the note they mean, and the red notes are there for them to check what you did.
 
 They press Quote and paste a line like this into your chat, then say what they want:
 
@@ -51,11 +51,11 @@ They press Quote and paste a line like this into your chat, then say what they w
 1:03.7, bar 22, Second try: D4 beat 1, F#4 beat 2.5. the viola should have this
 ```
 
-It gives the time in the recording, the bar, the version they heard and any notes they played on the desk's piano, with the beats they played them on. Beats count quarter notes, as in timing.csv. "Bar 12, 2nd time" is the second time round a repeat. Bar 12 is in the file once, so a change to it is heard both times. If they want it different the second time, write the repeat out or give it a second ending, and tell them the bars after it have new numbers.
+It gives the time in the recording, the bar, the version they heard and any notes they played on the deck's piano, with the beats they played them on. Beats count quarter notes, as in timing.csv. "Bar 12, 2nd time" is the second time round a repeat. Bar 12 is in the file once, so a change to it is heard both times. If they want it different the second time, write the repeat out or give it a second ending, and tell them the bars after it have new numbers.
 
 1. Copy the newest version to a file with the next number and a short name for the key, such as `3 Third try.musicxml`. Leave the older ones as they are, because the red notes compare against them. An `.mxl` file is a zip with the score inside, so save the copy as plain `.musicxml`.
 2. Change what they asked about in the copy, and nothing else. In MusicXML, find the bar by counting `<measure>` elements from 1 inside the player's `<part>`.
-3. Run `python3 score_desk.py my-piece --check`. It says why it can't read the file, or lists every bar whose notes, signs, loudness or words changed, as it was and as it is now. Beats there are decimals, so the second 64th of beat 3 is on 3.0625. If it lists a bar nobody asked about, put that bar back.
+3. Run `python3 score_deck.py my-piece --check`. It says why it can't read the file, or lists every bar whose notes, signs, loudness or words changed, as it was and as it is now. Beats there are decimals, so the second 64th of beat 3 is on 3.0625. If it lists a bar nobody asked about, put that bar back.
 4. Tell them what you changed. The open page takes the new version in by itself once the music has stopped.
 
 ### Writing it in MusicXML
@@ -78,7 +78,7 @@ The examples below have 480 to a quarter note. In a file with 24, divide their d
   <notations><tuplet type="stop"/></notations></note>
 ```
 
-**Fast runs.** A 32nd is `<type>32nd</type>` and lasts 60, and a 64th is `<type>64th</type>` and lasts 30. The desk joins notes with beams by the beat in a bar that has no `<beam>` at all. In a bar that has some, write them for the new notes too, `<beam number="1">begin</beam>` on the first note under a beam, `continue` on those between and `end` on the last. Number 1 is enough, because the desk works out how many lines the beam has.
+**Fast runs.** A 32nd is `<type>32nd</type>` and lasts 60, and a 64th is `<type>64th</type>` and lasts 30. The deck joins notes with beams by the beat in a bar that has no `<beam>` at all. In a bar that has some, write them for the new notes too, `<beam number="1">begin</beam>` on the first note under a beam, `continue` on those between and `end` on the last. Number 1 is enough, because the deck works out how many lines the beam has.
 
 **Grace notes** go right before the note they lead to, and have no duration. `slash="yes"` draws the stroke through a quick one.
 
@@ -125,7 +125,7 @@ First and second endings are `<ending number="1" type="start"/>` and `type="stop
 
 ## What it can't show yet
 
-When it opens a folder, the desk names every sign it leaves out or shows another way, and how many there are. The common ones in printed quartets are these:
+When it opens a folder, the deck names every sign it leaves out or shows another way, and how many there are. The common ones in printed quartets are these:
 
 - Two voices on one staff are shown as chords.
 - A slur inside another slur, a glissando, a fingering and a caesura are left out.

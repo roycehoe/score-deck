@@ -141,6 +141,6 @@ test("the harmony follows the players, keeps a chord through a passing note and 
 test("a chord's name gives its notes, and every kind a chart may hold has some", () => {
   const notes = name => { const { root, notes } = Core.chordTones(name); return [root, ...notes].join(" "); };
   assert.deepEqual(["D", "Bm7/A", "F#m7b5", "C/D", "Bb7sus4"].map(notes), ["2 2 6 9", "11 11 2 6 9", "6 6 9 0 4", "0 0 4 7 2", "10 10 3 5 8"]); assert.equal(Core.chordTones("N.C."), null);
-  const kinds = JSON.parse(execFileSync("python3", ["-B", "-c", "import json,sys;sys.path.insert(0,'desk');import musicxml;print(json.dumps([*musicxml.KINDS.values(),*musicxml.ADDED.values()]))"], { cwd: ROOT, encoding: "utf8" }));
+  const kinds = JSON.parse(execFileSync("python3", ["-B", "-c", "import json,sys;sys.path.insert(0,'deck');import musicxml;print(json.dumps([*musicxml.KINDS.values(),*musicxml.ADDED.values()]))"], { cwd: ROOT, encoding: "utf8" }));
   assert.ok(kinds.length > 20); for (const kind of kinds) assert.ok(Core.chordTones("C" + kind).notes.length > 1, kind);
 });

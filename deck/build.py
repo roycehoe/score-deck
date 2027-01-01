@@ -19,7 +19,7 @@ import timing
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE, SOUNDS = ROOT / "page", ROOT / "sounds"
-SCRIPTS = ["core.js", "dots.js", "tube.js", "desk.js"]
+SCRIPTS = ["core.js", "dots.js", "tube.js", "deck.js"]
 SCORES = {".musicxml", ".mxl", ".xml"}
 AUDIO = {".mp3", ".m4a", ".flac", ".wav", ".ogg", ".opus", ".aac", ".aiff", ".aif"}
 TIMING = "timing.csv"
@@ -82,14 +82,14 @@ class Folder:
 
 
 def sources():
-    return [*sorted(Path(__file__).parent.glob("*.py")), *(PAGE / name for name in [*SCRIPTS, "desk.html.in"]), *sorted((PAGE / "fonts").glob("*.woff2")), PAGE / "vendor/abcjs-basic-min.js", SOUNDS / "strings.ogg"]
+    return [*sorted(Path(__file__).parent.glob("*.py")), *(PAGE / name for name in [*SCRIPTS, "deck.html.in"]), *sorted((PAGE / "fonts").glob("*.woff2")), PAGE / "vendor/abcjs-basic-min.js", SOUNDS / "strings.ogg"]
 
 
 def ffmpeg(*args, **kwargs):
     try:
         return sp.run([FFMPEG, *map(str, args)], check=True, **kwargs)
     except FileNotFoundError:
-        raise Refused("The desk needs ffmpeg to read the recording. Install it, for example with: brew install ffmpeg") from None
+        raise Refused("The deck needs ffmpeg to read the recording. Install it, for example with: brew install ffmpeg") from None
     except sp.CalledProcessError as error:
         raise Refused(f"ffmpeg couldn't read the sound. {(error.stderr or b'').decode(errors='replace').strip()[-200:]}") from None
 
@@ -120,7 +120,7 @@ def score_of(path):
         raise Refused(f"{path.name} can't be shown. {error}") from None
     for _, _, name in (chord for part in found.parts for chord in part.chords):
         if not CHORD.fullmatch(name):
-            raise Refused(f"{path.name} has a chord the desk can't name: {name}.")
+            raise Refused(f"{path.name} has a chord the deck can't name: {name}.")
     return found
 
 
@@ -189,7 +189,7 @@ def script(kind, name, text):
 def page(folder, limit=None, rates=RATES):
     """The page and its notices. With a limit in bytes, the sound goes down through `rates` until the page fits."""
     data, notices = read(folder)
-    html = (PAGE / "desk.html.in").read_text().replace("<!--MARK-->", f"<!--{folder.mark()}-->")
+    html = (PAGE / "deck.html.in").read_text().replace("<!--MARK-->", f"<!--{folder.mark()}-->")
     html = re.sub(r"url\((fonts/[^)]+)\)", lambda m: f"url(data:font/woff2;base64,{base64.b64encode((PAGE / m[1]).read_bytes()).decode()})", html)
     fixed = "\n".join([
         script("application/json", "data", json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")),

@@ -6,7 +6,7 @@ the bars in the order they are played. A note there is a row:
     [bar, start, length, player, pitches, {whatever else it has}]
 
 Bars count from 1. Starts and lengths are in units, `Q` to a quarter note. EXTRAS says what else a row may have.
-`left_out` counts the signs the desk can't show as written, so that whoever opens the file can be told.
+`left_out` counts the signs the deck can't show as written, so that whoever opens the file can be told.
 """
 
 import copy
@@ -70,7 +70,7 @@ def root(path):
 def accidental(alter):
     steps = float(alter or 0)
     if steps != int(steps):
-        raise Unreadable("It has quarter tones, which the desk can't show.")
+        raise Unreadable("It has quarter tones, which the deck can't show.")
     return "#" * int(steps) if steps > 0 else "b" * -int(steps)
 
 
@@ -143,7 +143,7 @@ class Part:
         if clef is not None:
             name = clef.findtext("sign", "") + clef.findtext("line", "")
             if name not in CLEFS:
-                raise Unreadable(f"The {PLAYERS[self.player]} has a clef the desk doesn't know ({name}).")
+                raise Unreadable(f"The {PLAYERS[self.player]} has a clef the deck doesn't know ({name}).")
             self.clef = CLEFS[name]
 
     def measure(self, bar, measure):
@@ -281,7 +281,7 @@ class Part:
         degree = node.find("degree")
         added = degree is not None and ADDED.get((kind.text, degree.findtext("degree-value"), degree.findtext("degree-alter", "0")))
         if kind.text not in KINDS:
-            self.fail(bar, f"it has a chord the desk can't name ({kind.text}).")
+            self.fail(bar, f"it has a chord the deck can't name ({kind.text}).")
         return name("root") + (added or KINDS[kind.text]) + ("/" + name("bass") if node.find("bass") is not None else "")
 
     def note(self, node, note, bar):
@@ -673,7 +673,7 @@ def read(path):
         raise Unreadable("It isn't a partwise MusicXML file, which is the kind notation programs export.")
     parts = score.findall("part")
     if len(parts) != 4:
-        raise Unreadable(f"It has {len(parts)} part{'s' * (len(parts) != 1)}. The desk takes a string quartet, with one part for each player.")
+        raise Unreadable(f"It has {len(parts)} part{'s' * (len(parts) != 1)}. The deck takes a string quartet, with one part for each player.")
     left_out, signs = Counter(), [repeats.Signs() for _ in range(max(len(part.findall("measure")) for part in parts))]
     players = [Part(element, p, left_out, signs).read() for p, element in enumerate(parts)]
     if len({len(part.bars) for part in players}) != 1:

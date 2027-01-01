@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Works out when each beat of the score happens in the recording, and writes timing.csv for the desk.
+"""Works out when each beat of the score happens in the recording, and writes timing.csv for the deck.
 
     python3 find_timing.py FOLDER
 
@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "desk"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "deck"))
 import build  # noqa: E402
 import musicxml  # noqa: E402
 import repeats  # noqa: E402

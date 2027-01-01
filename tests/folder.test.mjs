@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { Q, REPEAT, ROOT, beatsOf, folder, musicxml, scoreOf, study } from "./music.mjs";
 
 /** Run code with a folder that is deleted afterwards. */
-async function within(run) { const dir = mkdtempSync(join(tmpdir(), "desk-folder-")); try { return await run(dir); } finally { rmSync(dir, { recursive: true }); } }
+async function within(run) { const dir = mkdtempSync(join(tmpdir(), "deck-folder-")); try { return await run(dir); } finally { rmSync(dir, { recursive: true }); } }
 /** The tests count 24 to a quarter note. */
 const UNIT = Q / 24;
 /** What musicxml.py makes of some bars, as one player's rows. */
@@ -18,7 +18,7 @@ const read = (bars, options) => within(dir => { writeFileSync(join(dir, "score.m
 const rows = async (...lines) => { const score = await read(lines.map(line => ({ parts: [line] }))); assert.ok(!score.error, score.error); return { ...score, line: score.rows.filter(r => r[3] === 0).map(([bar, x, length, , pitches, { print, tech, ...more }]) => [bar, x / UNIT, length / UNIT, pitches, { ...more, ...(tech && tech !== "arco" ? { tech } : {}) }]), printed: score.rows.filter(r => r[3] === 0).map(r => r[5].print.map(([, ...rest]) => rest)) }; };
 /** Builds a folder's page and gives the refusal or the notices, and the page's data. */
 const build = dir => {
-  const run = spawnSync("python3", ["-B", "-c", "import json,sys;sys.path.insert(0,'desk');import build\ntry: data,notices=build.read(build.Folder(sys.argv[1])); print(json.dumps(dict(data=data,notices=notices)))\nexcept build.Refused as e: print(json.dumps(dict(refused=str(e))))", dir], { cwd: ROOT, encoding: "utf8", maxBuffer: 1e8 });
+  const run = spawnSync("python3", ["-B", "-c", "import json,sys;sys.path.insert(0,'deck');import build\ntry: data,notices=build.read(build.Folder(sys.argv[1])); print(json.dumps(dict(data=data,notices=notices)))\nexcept build.Refused as e: print(json.dumps(dict(refused=str(e))))", dir], { cwd: ROOT, encoding: "utf8", maxBuffer: 1e8 });
   assert.equal(run.status, 0, run.stderr); return JSON.parse(run.stdout);
 };
 /** The study's folder, to be spoilt. */
@@ -50,7 +50,7 @@ test("strokes through a stem become the repeated notes they stand for", async ()
   assert.deepEqual(line.slice(0, 8).map(r => [r[1], r[2], r[3]]), Array.from({ length: 8 }, (_, i) => [i * 3, 3, i % 2 ? "E4" : "C4"]));
 });
 
-test("grace notes and the signs over a note are read, and one the desk can't show is counted", async () => {
+test("grace notes and the signs over a note are read, and one the deck can't show is counted", async () => {
   const { line, left_out } = await rows('B4:slash A4:grace G4:96,<fermata/>,<ornaments><trill-mark/><accidental-mark>flat</accidental-mark></ornaments>', "G4:96,fp,<technical><fingering>2</fingering></technical>");
   assert.deepEqual(line.map(r => r[4]), [{ art: "fermata+trill", trill: "b", graces: [["B4", 16, 1], ["A4", 16, 0]] }, { stress: "fp" }]); assert.deepEqual(left_out, { fingering: 1 });
   assert.deepEqual((await rows("r:96,<fermata/>")).line, [[1, 0, 96, "", { art: "fermata" }]], "over an empty bar");
@@ -92,12 +92,12 @@ test("rehearsal marks, tempos, chord symbols, meters, keys and a short first bar
   assert.deepEqual([score.marks, score.tempos, score.chords.map(([at, name]) => [at / UNIT, name])], [[[0, "Opening"]], [[0, 90]], [[24, "D"], [72, "A7/G"]]]);
 });
 
-test("a score the desk can't show is refused, with the reason and the place", async () => {
+test("a score the deck can't show is refused, with the reason and the place", async () => {
   const said = async (bars, options) => (await read(bars, options)).error;
-  assert.match(await said([{ parts: ["G4:96"] }], { players: 3 }), /It has 3 parts\. The desk takes a string quartet/);
+  assert.match(await said([{ parts: ["G4:96"] }], { players: 3 }), /It has 3 parts\. The deck takes a string quartet/);
   assert.match(await said([{}, { parts: [`<note><pitch><step>G</step><octave>4</octave></pitch><duration>${Q / 5}</duration></note>`] }]), /Bar 2, violin 1: a note or a gap there has no printed value/);
   assert.match(await said("hello"), /It isn't MusicXML/); assert.match(await said("<score-timewise/>"), /partwise/);
-  assert.match(await said(musicxml([{ parts: ["G4:96"] }]).replace("<sign>C</sign><line>3</line>", "<sign>C</sign><line>1</line>")), /viola has a clef the desk doesn't know \(C1\)/);
+  assert.match(await said(musicxml([{ parts: ["G4:96"] }]).replace("<sign>C</sign><line>3</line>", "<sign>C</sign><line>1</line>")), /viola has a clef the deck doesn't know \(C1\)/);
   assert.match(await said(musicxml([{ parts: ["G#4:96"] }]).replace("<alter>1<", "<alter>0.5<")), /quarter tones/);
 });
 
@@ -125,7 +125,7 @@ test("a folder without timing opens on a guess and says so, and a version whose 
 });
 
 test("--check says which bars the newest version changed, and how, or why it can't be read", async () => {
-  const check = dir => spawnSync("python3", ["-B", join(ROOT, "score_desk.py"), dir, "--check"], { encoding: "utf8" }), { stdout, status } = check(folder("study")); assert.equal(status, 0);
+  const check = dir => spawnSync("python3", ["-B", join(ROOT, "score_deck.py"), dir, "--check"], { encoding: "utf8" }), { stdout, status } = check(folder("study")); assert.equal(status, 0);
   assert.match(stdout, /^Second against First:\nbar 1, violin 1\n  was  D5 on beat 1 for 2, p; .*\n  now  D5 on beat 1 for 2, p, crescendo starts; /); assert.match(stdout, /bar 20, violin 1\n  was  C5 on beat 1 for 1; D5 on beat 2 for 0\.5; C5 on beat 2\.5 for 1\.5\n  now  C5 on beat 1 for 1; D5 on beat 2 for 0\.5; E5 on beat 2\.5 for 1\.5/); assert.doesNotMatch(stdout, /bar 4,/);
   assert.match(check(folder("study ten")).stdout, /Notes 10 has the same notes and signs as Second\./); assert.match(check(folder("signs")).stdout, /no version before it/);
   await within(async dir => { for (const file of readdirSync(folder("study"))) copyFileSync(join(folder("study"), file), join(dir, file)); writeFileSync(join(dir, "3 Third.musicxml"), "half a fi"); const bad = check(dir); assert.equal(bad.status, 1); assert.match(bad.stderr, /3 Third\.musicxml can't be shown/); });
@@ -155,9 +155,9 @@ test("the timing finder gets a recording's beats back from its sound, and finds 
   await Promise.all(["repeat taken", "repeat left out"].map(name => check(name, ["1 Score.musicxml", "recording.wav"])));
 });
 
-test("the browser's own desk serves the page to this computer alone, and takes in a changed folder", async () => within(async dir => {
+test("the browser's own deck serves the page to this computer alone, and takes in a changed folder", async () => within(async dir => {
   for (const file of ["1 First.musicxml", "recording.wav", "timing.csv"]) copyFileSync(join(folder("study"), file), join(dir, file));
-  const server = spawn("python3", ["-B", join(ROOT, "score_desk.py"), dir, "--port", "0", "--no-browser"], { env: { ...process.env, SCORE_DESK_BUILT: join(dir, "built") } }); let said = ""; for (const from of [server.stdout, server.stderr]) from.on("data", d => said += d);
+  const server = spawn("python3", ["-B", join(ROOT, "score_deck.py"), dir, "--port", "0", "--no-browser"], { env: { ...process.env, SCORE_DECK_BUILT: join(dir, "built") } }); let said = ""; for (const from of [server.stdout, server.stderr]) from.on("data", d => said += d);
   const until = async pattern => { for (let i = 0; i < 200; i++) { const found = said.match(pattern); if (found) return found; await new Promise(ok => setTimeout(ok, 100)); } throw Error("Never said " + pattern + ": " + said); };
   try {
     const at = (await until(/open at (\S+)/))[1], get = (path, headers) => fetch(at + path, { headers });

@@ -6,14 +6,14 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { before, alone, pianoKey, press, size } from "./desk.mjs";
+import { before, alone, pianoKey, press, size } from "./deck.mjs";
 import { Q, beatsOf, page as html } from "./music.mjs";
 
 const beats = beatsOf("study one");
 test("the recording and every version play equally loud, each at one gain that turns nothing up", async () => alone("nocturne two", async p => {
   // The page works its gains out from the notes. Here the real sound is rendered in slices and read the way a loudness meter reads it.
   const out = await p.eval(async () => {
-    const { s, Core, voice, wire, measured, trim } = desk, end = s.seconds(s.end), rate = 24000, hop = rate / 10, slice = 8, lead = 1.5;
+    const { s, Core, voice, wire, measured, trim } = deck, end = s.seconds(s.end), rate = 24000, hop = rate / 10, slice = 8, lead = 1.5;
     const heard = async v => {
       const notes = Core.sounds(v).map(n => ({ ...n, a: s.seconds(n.on), z: s.seconds(n.off) })), steps = [];
       for (let from = 0; from < end; from += slice) {
@@ -29,9 +29,9 @@ test("the recording and every version play equally loud, each at one gain that t
       return lufs(mean(blocks.filter(b => lufs(b) > floor)));
     };
     const real = await Promise.all(s.editions.map(e => heard(Core.view(s, e.cells)))), keys = s.editions.map(e => e.key);
-    return { real: Object.fromEntries(keys.map((k, i) => [k, real[i]])), measured, trims: Object.fromEntries(["recording", ...keys].map(k => [k, trim(k)])), tape: document.getElementById("recording") && desk.tape.volume };
+    return { real: Object.fromEntries(keys.map((k, i) => [k, real[i]])), measured, trims: Object.fromEntries(["recording", ...keys].map(k => [k, trim(k)])), tape: document.getElementById("recording") && deck.tape.volume };
   });
-  const dir = mkdtempSync(join(tmpdir(), "desk-tape-"));
+  const dir = mkdtempSync(join(tmpdir(), "deck-tape-"));
   try {
     writeFileSync(join(dir, "tape.ogg"), Buffer.from(html("nocturne two").match(/id="recording">([^<]*)</)[1], "base64"));
     const log = spawnSync("ffmpeg", ["-nostats", "-i", join(dir, "tape.ogg"), "-af", "ebur128=framelog=quiet", "-f", "null", "-"], { encoding: "utf8" }).stderr;
@@ -43,14 +43,14 @@ test("the recording and every version play equally loud, each at one gain that t
   assert.ok(keys.every(k => out.trims[k] > 0 && out.trims[k] <= 1) && keys.some(k => out.trims[k] === 1), told);
   assert.ok(Math.abs(out.tape - out.trims.recording) < 1e-6, told);
   // What the player does with them.
-  const play = (k, bar) => p.eval(async (k, bar) => { desk.choose(k); desk.jump(desk.s.starts[bar - 1]); desk.start(); for (let i = 0; i < 40 && desk.state.ac.currentTime < .1; i++) await new Promise(ok => setTimeout(ok, 50)); let v = -1; for (let i = 0; i < 20 && Math.abs((v = desk.volume()) - desk.trim(k)) > .0004; i++) await new Promise(ok => setTimeout(ok, 100)); desk.pause(); return +v.toFixed(3); }, k, bar);
+  const play = (k, bar) => p.eval(async (k, bar) => { deck.choose(k); deck.jump(deck.s.starts[bar - 1]); deck.start(); for (let i = 0; i < 40 && deck.state.ac.currentTime < .1; i++) await new Promise(ok => setTimeout(ok, 50)); let v = -1; for (let i = 0; i < 20 && Math.abs((v = deck.volume()) - deck.trim(k)) > .0004; i++) await new Promise(ok => setTimeout(ok, 100)); deck.pause(); return +v.toFixed(3); }, k, bar);
   const near = k => +out.trims[k].toFixed(3);
   assert.deepEqual([await play("score", 1), await play("score", 60), await play("second-try", 60)], [near("score"), near("score"), near("second-try")]);
 }, size));
 
 test("a held note grows through a crescendo and stays level without one", async () => alone("study", async p => {
   const out = await p.eval(async () => {
-    const { s, Core, voice } = desk, rise = async (v, skip = 0) => {
+    const { s, Core, voice } = deck, rise = async (v, skip = 0) => {
       const n = Core.sounds(v).find(n => n.p === 1 && n.b === 23), length = s.seconds(n.off) - s.seconds(n.on), ctx = new OfflineAudioContext(1, Math.ceil(length * 44100), 44100), bus = new GainNode(ctx); bus.connect(ctx.destination);
       voice(ctx, bus, n, 0, length - skip, skip);
       const w = (await ctx.startRendering()).getChannelData(0), loud = (a, z) => Math.sqrt(w.slice(a * w.length, z * w.length).reduce((t, x) => t + x * x, 0) / ((z - a) * w.length)), end = 1 - skip / length;
@@ -68,9 +68,9 @@ test("a held note grows through a crescendo and stays level without one", async 
 test("the cursor keeps time with the recording and with the quartet through 3/4 and 2/4", async () => alone("study one", async p => {
   for (const key of ["recording", "first"]) {
     const seen = await p.eval(async (key, start) => {
-      desk.choose(key); desk.jump(desk.s.unit(start)); desk.start(); const out = [];
-      for (let i = 0; i < 28; i++) { await new Promise(ok => setTimeout(ok, 250)); out.push([+document.querySelector("#bars .active").id.slice(1), desk.s.seconds(desk.state.pos), performance.now() / 1000]); }
-      desk.pause(); return out;
+      deck.choose(key); deck.jump(deck.s.unit(start)); deck.start(); const out = [];
+      for (let i = 0; i < 28; i++) { await new Promise(ok => setTimeout(ok, 250)); out.push([+document.querySelector("#bars .active").id.slice(1), deck.s.seconds(deck.state.pos), performance.now() / 1000]); }
+      deck.pause(); return out;
     }, key, beats.find(b => b[0] === 13)[2]);
     const barOf = sec => beats.filter(b => b[2] <= sec + 1e-4).at(-1)[0];
     for (const [bar, sec] of seen) assert.equal(bar, barOf(sec), key);
@@ -81,16 +81,16 @@ test("the cursor keeps time with the recording and with the quartet through 3/4 
 }, size));
 
 test("Pause silences the quartet at once, with no echo after it", async () => alone("study one", async p => {
-  await p.eval(() => { desk.jump(desk.s.starts[21]); desk.start(); const { ac } = desk.state; window.meter = new AnalyserNode(ac, { fftSize: 4096 }); desk.output().connect(meter); });
+  await p.eval(() => { deck.jump(deck.s.starts[21]); deck.start(); const { ac } = deck.state; window.meter = new AnalyserNode(ac, { fftSize: 4096 }); deck.output().connect(meter); });
   const level = () => p.eval(() => { const w = new Float32Array(4096); meter.getFloatTimeDomainData(w); return Math.sqrt(w.reduce((t, x) => t + x * x, 0) / w.length); });
   await p.wait(1500); const before = await level();
-await p.eval(() => desk.pause()); await p.wait(200); const after = await level();
+await p.eval(() => deck.pause()); await p.wait(200); const after = await level();
   assert.ok(before > .005 && after < before / 1000, JSON.stringify({ before, after }));
 }, size));
 
 test("a held piano key keeps sounding and stops when it is let go", async () => alone("study one", async p => {
   // Read the page's own output through a meter on its last gain.
-  await p.eval(() => { desk.start(); desk.pause(); const { ac } = desk.state; window.meter = new AnalyserNode(ac, { fftSize: 2048 }); desk.output().connect(meter); });
+  await p.eval(() => { deck.start(); deck.pause(); const { ac } = deck.state; window.meter = new AnalyserNode(ac, { fftSize: 2048 }); deck.output().connect(meter); });
   const level = () => p.eval(() => { const w = new Float32Array(2048); meter.getFloatTimeDomainData(w); return Math.sqrt(w.reduce((t, x) => t + x * x, 0) / w.length); });
   await p.wait(900); const before = await level();
   await press(p, "#hold"); await pianoKey(p, 62); await p.wait(3500); const held = await level();
@@ -100,33 +100,33 @@ test("a held piano key keeps sounding and stops when it is let go", async () => 
 
 test("Loop takes its first and last bar from two presses, repeats them, and a third press stops", async () => alone("study one", async p => {
   const look = () => p.eval(() => [document.getElementById("loop").getAttribute("aria-pressed"), document.getElementById("against").textContent]);
-  const at = bar => p.eval(b => desk.jump(desk.s.starts[b - 1]), bar);
+  const at = bar => p.eval(b => deck.jump(deck.s.starts[b - 1]), bar);
   await at(5); await press(p, "#loop"); assert.deepEqual(await look(), ["mixed", "Loop from 5. A-B at last bar"]);
   // Pressed at an earlier bar, the two ends swap.
   await at(3); await press(p, "#loop"); assert.deepEqual(await look(), ["true", "Looping bars 3 to 5"]);
-  assert.deepEqual(await p.eval(() => [desk.state.lo, desk.state.hi, desk.s.bar(desk.state.pos)]), [3, 5, 3]);
+  assert.deepEqual(await p.eval(() => [deck.state.lo, deck.state.hi, deck.s.bar(deck.state.pos)]), [3, 5, 3]);
   await press(p, "#loop"); assert.deepEqual(await look(), ["false", ""]);
   await press(p, "#loop"); await press(p, "#loop"); assert.deepEqual(await look(), ["true", "Looping bar 3"]);
   for (const key of ["recording", "first"]) {
-    await p.eval(k => { desk.choose(k); desk.start(); }, key); const bars = new Set(); let turns = 0, last = 0;
-    for (let i = 0; i < 75; i++) { await p.wait(90); const pos = await p.eval(() => desk.state.pos); bars.add(await p.eval(() => desk.s.bar(desk.state.pos))); if (pos < last) turns++; last = pos; }
-    assert.deepEqual([[...bars], turns >= 2], [[3], true], key); await p.eval(() => desk.pause());
+    await p.eval(k => { deck.choose(k); deck.start(); }, key); const bars = new Set(); let turns = 0, last = 0;
+    for (let i = 0; i < 75; i++) { await p.wait(90); const pos = await p.eval(() => deck.state.pos); bars.add(await p.eval(() => deck.s.bar(deck.state.pos))); if (pos < last) turns++; last = pos; }
+    assert.deepEqual([[...bars], turns >= 2], [[3], true], key); await p.eval(() => deck.pause());
   }
-  await at(10); assert.deepEqual([await p.eval(() => desk.state.looping), ...await look()], [false, "false", ""]);
+  await at(10); assert.deepEqual([await p.eval(() => deck.state.looping), ...await look()], [false, "false", ""]);
 }, size));
 
 /** Play piano keys while the music runs, each as the playhead passes a place. Gives the line Quote would write. */
 const playAlong = (p, key, notes) => p.eval(async (key, notes) => {
-  desk.pause(); desk.choose(key); desk.jump(notes[0][1] - 20); desk.start();
+  deck.pause(); deck.choose(key); deck.jump(notes[0][1] - 20); deck.start();
   for (const [midi, at] of notes) {
-    while (desk.state.pos < at) await new Promise(requestAnimationFrame);
+    while (deck.state.pos < at) await new Promise(requestAnimationFrame);
     const k = document.querySelector(`#piano [data-v="${midi}"]`); for (const type of ["pointerdown", "pointerup"]) k.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1 }));
   }
-  const shown = document.getElementById("against").textContent; desk.pause(); return [desk.noteLine(), shown];
+  const shown = document.getElementById("against").textContent; deck.pause(); return [deck.noteLine(), shown];
 }, key, notes);
 test("a tune played along with the music reaches Quote with its beats, and a chord stacked with Hold has a name instead", async () => alone("study one", async p => {
   // Bar 13 has three beats, so the last note is on the second beat of bar 14.
-  const at = await p.eval(() => desk.s.starts[12]), tune = [[62, at], [66, at + 1.5 * Q], [69, at + 2.5 * Q], [74, at + 4 * Q]];
+  const at = await p.eval(() => deck.s.starts[12]), tune = [[62, at], [66, at + 1.5 * Q], [69, at + 2.5 * Q], [74, at + 4 * Q]];
   for (const key of ["recording", "first"]) {
     const [line, shown] = await playAlong(p, key, tune), beats = [...line.matchAll(/beat ([\d.]+)/g)].map(m => +m[1]);
     assert.match(line, /^\d:\d\d\.\d, bar 13, (Recording|First): D4 beat [\d.]+, F#4 beat [\d.]+, A4 beat [\d.]+, bar 14: D5 beat [\d.]+\. $/); assert.match(shown, /^Bar 13: D4 beat/);
@@ -136,48 +136,48 @@ test("a tune played along with the music reaches Quote with its beats, and a cho
   // A tune played along with two versions has a line for each, and the last is what is being heard.
   await playAlong(p, "recording", tune.slice(0, 1)); const [both] = await playAlong(p, "first", tune.slice(0, 2));
   assert.match(both, /^\d:\d\d\.\d, bar 13, Recording: D4 beat [\d.]+\. \n\d:\d\d\.\d, bar 13, First: D4 beat [\d.]+, F#4 beat [\d.]+\. $/);
-  await p.eval(() => desk.choose("recording")); assert.match(await p.eval(() => desk.noteLine()), /, First: D4 .*\n.*, Recording: D4 beat [\d.]+\. $/);
+  await p.eval(() => deck.choose("recording")); assert.match(await p.eval(() => deck.noteLine()), /, First: D4 .*\n.*, Recording: D4 beat [\d.]+\. $/);
   await press(p, "#clear");
   // The same key while the music is stopped has no beat.
-  await pianoKey(p, 62); assert.ok(!(await p.eval(() => desk.noteLine())).includes("beat")); await press(p, "#clear");
+  await pianoKey(p, 62); assert.ok(!(await p.eval(() => deck.noteLine())).includes("beat")); await press(p, "#clear");
   await press(p, "#hold"); const [chord] = await playAlong(p, "first", [[50, at], [54, at + Q / 2], [57, at + Q], [61, at + 1.5 * Q]]);
   assert.match(chord, /: D3 F#3 A3 C#4 \(Dmaj7\) $/); assert.equal(await p.eval(() => document.getElementById("chord").textContent), "Dmaj7");
   // Letting the keys go keeps the name.
-  await press(p, "#hold"); assert.match(await p.eval(() => desk.noteLine()), /\(Dmaj7\) $/);
+  await press(p, "#hold"); assert.match(await p.eval(() => deck.noteLine()), /\(Dmaj7\) $/);
 }, size));
 
 /** Gives the newest version a finished performance. The recording stands in for it. */
 const PERFORMED = 'document.body.append(Object.assign(document.createElement("script"), { type: "text/plain", id: "performance", textContent: document.getElementById("recording").textContent })); { const store = document.getElementById("data"), song = JSON.parse(store.textContent); song.performanceLevel = song.loudness; store.textContent = JSON.stringify(song); }';
 test("Quote names the loop, and a press on a name plays that player alone and names them", async () => alone("study", async p => {
-  await p.eval(() => { desk.choose("first"); desk.jump(desk.s.starts[9]); }); await press(p, "#loop"); await p.eval(() => desk.jump(desk.s.starts[12])); await press(p, "#loop");
-  assert.match(await p.eval(() => desk.noteLine()), /, bar 10 in loop 10 to 13, First: $/); await press(p, "#loop");
+  await p.eval(() => { deck.choose("first"); deck.jump(deck.s.starts[9]); }); await press(p, "#loop"); await p.eval(() => deck.jump(deck.s.starts[12])); await press(p, "#loop");
+  assert.match(await p.eval(() => deck.noteLine()), /, bar 10 in loop 10 to 13, First: $/); await press(p, "#loop");
   const name = async n => { const [x, y] = await p.eval(n => { const r = document.querySelectorAll("#staff .abcjs-voice-name")[n].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, n); await p.click(x, y); };
-  const heard = () => p.eval(async () => { desk.start(); await new Promise(ok => setTimeout(ok, 400)); const { band } = desk.state, out = [band.on && band.buses.map(b => +b.gain.value.toFixed(2)).join(), !desk.tape.paused]; desk.pause(); return out; });
+  const heard = () => p.eval(async () => { deck.start(); await new Promise(ok => setTimeout(ok, 400)); const { band } = deck.state, out = [band.on && band.buses.map(b => +b.gain.value.toFixed(2)).join(), !deck.tape.paused]; deck.pause(); return out; });
   assert.deepEqual(await heard(), ["1,1,1,1", false]);
   await name(2); assert.deepEqual(await heard(), ["0,0,1,0", false]);
-  assert.deepEqual(await p.eval(() => [[...document.querySelectorAll("#staff .alone")].map(n => n.textContent.trim()).join(), document.getElementById("against").textContent, desk.s.bar(desk.state.pos)]), ["Viola", "Viola alone", 10]);
-  assert.match(await p.eval(() => desk.noteLine()), /, First, Viola: $/);
-  const faded = () => p.eval(() => [0, 1, 2, 3].map(q => desk.state.geo.notes.filter(n => n.p === q).every(n => n.nodes.every(e => e.classList.contains("silent"))))); assert.deepEqual(await faded(), [true, true, false, true]);
+  assert.deepEqual(await p.eval(() => [[...document.querySelectorAll("#staff .alone")].map(n => n.textContent.trim()).join(), document.getElementById("against").textContent, deck.s.bar(deck.state.pos)]), ["Viola", "Viola alone", 10]);
+  assert.match(await p.eval(() => deck.noteLine()), /, First, Viola: $/);
+  const faded = () => p.eval(() => [0, 1, 2, 3].map(q => deck.state.geo.notes.filter(n => n.p === q).every(n => n.nodes.every(e => e.classList.contains("silent"))))); assert.deepEqual(await faded(), [true, true, false, true]);
   // The newest version plays as a finished performance, and one player of it from its notes.
-  const top = await p.eval(() => desk.state.top.key); await p.eval(k => desk.choose(k), top); assert.deepEqual(await heard(), ["0,0,1,0", false]);
+  const top = await p.eval(() => deck.state.top.key); await p.eval(k => deck.choose(k), top); assert.deepEqual(await heard(), ["0,0,1,0", false]);
   await name(2); assert.deepEqual(await heard(), [false, true]);
   // The recording can't be taken apart, and says so.
-  await name(3); await p.eval(() => desk.choose("recording")); assert.deepEqual(await faded(), [false, false, false, false]); assert.deepEqual(await heard(), [false, true]);
+  await name(3); await p.eval(() => deck.choose("recording")); assert.deepEqual(await faded(), [false, false, false, false]); assert.deepEqual(await heard(), [false, true]);
   assert.equal(await p.eval(() => document.getElementById("against").textContent), "Recording can't solo Cello");
 }, size, before(html("study"), PERFORMED)));
 
 test("the metronome clicks on the beats of the recording as it is heard, and only while it is on", async () => alone("nocturne", async p => {
   const out = await p.eval(async () => {
-    const wait = ms => new Promise(ok => setTimeout(ok, ms)), RATE = 8000, SIZE = 32768, { s } = desk;
+    const wait = ms => new Promise(ok => setTimeout(ok, ms)), RATE = 8000, SIZE = 32768, { s } = deck;
     // Held drones look alike wherever they are laid over each other. What changes from one sample to the next doesn't.
     const change = (x, i, all) => x - (all[i - 1] ?? x);
     const recording = (await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await new Response(new Blob([Uint8Array.from(atob(window.kept), c => c.charCodeAt(0))])).arrayBuffer())).getChannelData(0).map(change);
-    desk.choose("recording"); desk.jump(s.starts[41]); desk.start(); const quiet = desk.metronome.out === null; document.getElementById("metronome").click();
-    const { ac } = desk.state, [all, clicks] = [0, 1].map(() => new AnalyserNode(ac, { fftSize: SIZE })), sound = new Float32Array(SIZE), click = new Float32Array(SIZE); desk.tone.out.connect(all); desk.metronome.out.connect(clicks);
-    const from = desk.state.pos; for (let i = 0; i < 80 && desk.state.pos < from + 60; i++) await wait(100);
+    deck.choose("recording"); deck.jump(s.starts[41]); deck.start(); const quiet = deck.metronome.out === null; document.getElementById("metronome").click();
+    const { ac } = deck.state, [all, clicks] = [0, 1].map(() => new AnalyserNode(ac, { fftSize: SIZE })), sound = new Float32Array(SIZE), click = new Float32Array(SIZE); deck.tone.out.connect(all); deck.metronome.out.connect(clicks);
+    const from = deck.state.pos; for (let i = 0; i < 80 && deck.state.pos < from + 60; i++) await wait(100);
     const taken = [], off = [], sure = [];
-    for (let k = 0; k < 10; k++) { await wait(300); clicks.getFloatTimeDomainData(click); all.getFloatTimeDomainData(sound); taken.push([s.seconds(desk.state.pos), click.slice(), sound.slice()]); }
-    desk.pause();
+    for (let k = 0; k < 10; k++) { await wait(300); clicks.getFloatTimeDomainData(click); all.getFloatTimeDomainData(sound); taken.push([s.seconds(deck.state.pos), click.slice(), sound.slice()]); }
+    deck.pause();
     for (const [near, click, sound] of taken) {
       const first = click.findIndex((x, i) => i > 200 && Math.abs(x) > .02 && click.slice(i - 200, i).every(y => Math.abs(y) < .002)); if (first < 0) continue;
       // Find the place in the recording that was sounding then, by its waveform alone.
@@ -186,7 +186,7 @@ test("the metronome clicks on the beats of the recording as it is heard, and onl
       sure.push(best / Math.hypot(...music));
       const at = end / RATE - (SIZE - first) / ac.sampleRate; off.push(Math.min(...s.clock.map(beat => Math.abs(beat - at))));
     }
-    const late = 8192 / ac.sampleRate; document.getElementById("metronome").click(); desk.start(); const stopped = desk.metronome.out === null; desk.pause(); return { off, sure, late, quiet, stopped };
+    const late = 8192 / ac.sampleRate; document.getElementById("metronome").click(); deck.start(); const stopped = deck.metronome.out === null; deck.pause(); return { off, sure, late, quiet, stopped };
   });
   assert.ok(out.quiet && out.stopped && out.off.length >= 3 && Math.min(...out.sure) > .5 && Math.max(...out.off) < .03, JSON.stringify(out));
   // Clicks timed without the delay the page adds would miss by this much.

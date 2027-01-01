@@ -11,13 +11,13 @@ export const clock = (name, bar) => { const sec = Math.round(beatsOf(name).find(
 
 /** Open a built page alone and run code in it. */
 export async function alone(name, run, size, text = html(name)) {
-  const dir = mkdtempSync(join(tmpdir(), "desk-page-"));
+  const dir = mkdtempSync(join(tmpdir(), "deck-page-"));
   try {
     writeFileSync(join(dir, "page.html"), text);
     return await withPage(async p => { await p.open("file://" + join(dir, "page.html")); await ready(p); const out = await run(p); assert.deepEqual(p.logs.filter(l => l.startsWith("ERROR")), []); return out; }, size);
   } finally { rmSync(dir, { recursive: true }); }
 }
-export async function ready(p) { for (let i = 0; i < 80; i++) { if (await p.eval("!!window.desk?.state.bank && !!desk.state.geo")) return; await p.wait(100); } throw Error("The page never got ready. " + p.logs.join("\n")); }
+export async function ready(p) { for (let i = 0; i < 80; i++) { if (await p.eval("!!window.deck?.state.bank && !!deck.state.geo")) return; await p.wait(100); } throw Error("The page never got ready. " + p.logs.join("\n")); }
 export const midpoint = (p, sel) => p.eval(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, sel);
 export async function press(p, sel) { await p.click(...await midpoint(p, sel)); }
 /** Press a piano key with real mouse events, low on the key so a black one isn't hit. */

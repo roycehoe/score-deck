@@ -871,10 +871,10 @@ if (window.parent !== window) {
     if (m.id === "hello" && m.result) { post({ method: "ui/notifications/initialized", params: {} }); tell(); new ResizeObserver(tell).observe(document.documentElement); }
     else if (m.method === "ui/resource-teardown") { pause(); post({ id: m.id, result: {} }); }
   });
-  post({ id: "hello", method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "score-desk", version: "0.2.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } } });
+  post({ id: "hello", method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "score-deck", version: "0.2.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } } });
 }
 
-/** How the desk is set, and a way to set it so again when the page is loaded afresh. The version isn't kept, so a new one is heard first. */
+/** How the deck is set, and a way to set it so again when the page is loaded afresh. The version isn't kept, so a new one is heard first. */
 const settings = () => ({ pos, rate, mode, registers, loop: looping && [lo, hi], light: $("light").ariaPressed === "true", metronome: metronome.on });
 function restore(kept) {
   pos = clamp(kept.pos, 0, s.end - Q / 24); setSpeed(kept.rate); tune(kept.mode, kept.registers);
@@ -885,5 +885,5 @@ function restore(kept) {
 }
 
 // For live.js and the tests.
-window.desk = { settings, restore, s, Core, measured, trim, loudness, get tape() { return tape; }, volume: () => band.out.gain.value, tune, noteLine, metronome, tone, GLYPHS, screenLines, output: () => master, engrave, voice, wire, choose, jump, start, pause, get state() { return { key, shown, pos, playing, looping, lo, hi, geo, picture, top, bank, lines, ac, band, ringing, played, alone }; } };
+window.deck = { settings, restore, s, Core, measured, trim, loudness, get tape() { return tape; }, volume: () => band.out.gain.value, tune, noteLine, metronome, tone, GLYPHS, screenLines, output: () => master, engrave, voice, wire, choose, jump, start, pause, get state() { return { key, shown, pos, playing, looping, lo, hi, geo, picture, top, bank, lines, ac, band, ringing, played, alone }; } };
 })();

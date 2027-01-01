@@ -14,7 +14,7 @@ function shell() {
 }
 
 export async function withPage(run, { width = 728, height = 1200, dark = false } = {}) {
-  const profile = mkdtempSync(join(tmpdir(), "score-desk-"));
+  const profile = mkdtempSync(join(tmpdir(), "score-deck-"));
   const proc = spawn(shell(), ["--remote-debugging-port=0", "--user-data-dir=" + profile, "--autoplay-policy=no-user-gesture-required", "--mute-audio", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   const gone = new Promise(ok => proc.once("exit", ok));
   let ws;

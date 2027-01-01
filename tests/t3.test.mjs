@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withPage } from "./browser.mjs";
-import { clock } from "./desk.mjs";
+import { clock } from "./deck.mjs";
 import { BUILT, ROOT, folder, page as html } from "./music.mjs";
 
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
@@ -26,17 +26,17 @@ const frame = p => {
 };
 
 test("in the thread: the page opens under T3's rules, says its height and calls nothing, so T3 has nothing to confirm", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "desk-thread-"));
-  const server = spawn("python3", ["-I", join(ROOT, "t3/server.py")], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, SCORE_DESK_BUILT: BUILT, PASTE_WITH: "/usr/bin/true" } });
+  const dir = mkdtempSync(join(tmpdir(), "deck-thread-"));
+  const server = spawn("python3", ["-I", join(ROOT, "t3/server.py")], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, SCORE_DECK_BUILT: BUILT, PASTE_WITH: "/usr/bin/true" } });
   let buffer = "", waiting = new Map(), n = 0;
   server.stdout.on("data", d => { buffer += d; for (let i; (i = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(i + 1)) { const m = JSON.parse(buffer.slice(0, i)); waiting.get(m.id)(m); } });
   const rpc = (method, params) => new Promise(ok => { const id = ++n; waiting.set(id, ok); server.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); });
   try {
     await rpc("initialize", {}); 
-    assert.deepEqual((await rpc("tools/list", {})).result.tools.map(t => t.name), ["open_desk"]);
-    const opened = await rpc("tools/call", { name: "open_desk", arguments: { folder: folder("study one") } });
-    assert.equal(opened.result.content[0].text, "The desk is open on Study, First.");
-    const page = (await rpc("resources/read", { uri: "ui://score-desk/desk.html" })).result.contents[0];
+    assert.deepEqual((await rpc("tools/list", {})).result.tools.map(t => t.name), ["open_deck"]);
+    const opened = await rpc("tools/call", { name: "open_deck", arguments: { folder: folder("study one") } });
+    assert.equal(opened.result.content[0].text, "The deck is open on Study, First.");
+    const page = (await rpc("resources/read", { uri: "ui://score-deck/deck.html" })).result.contents[0];
     assert.ok(Buffer.byteLength(page.text) < 5242880); assert.equal(page.mimeType, "text/html;profile=mcp-app");
     writeFileSync(join(dir, "host.html"), `<!doctype html><body style="margin:0"><iframe id="f" sandbox="allow-scripts allow-forms" allow="autoplay" style="border:0;width:728px;height:1100px"></iframe><script>
       window.pasted=[];addEventListener("paste",e=>pasted.push([e.target.tagName,e.clipboardData.getData("text/plain")]),true);
@@ -49,13 +49,13 @@ test("in the thread: the page opens under T3's rules, says its height and calls 
       const { inside, click } = frame(p);
       await p.eval(t => { document.getElementById("f").srcdoc = t; }, framed(page));
       for (let i = 0; i < 60 && !(await p.eval("window.height")); i++) await p.wait(150);
-      for (let i = 0; i < 60 && !(await inside("!!desk.state.bank")); i++) await p.wait(150);
-      // The paster is a stand-in that presses nothing. The paste made here has to land in T3's page, not in the desk.
+      for (let i = 0; i < 60 && !(await inside("!!deck.state.bank")); i++) await p.wait(150);
+      // The paster is a stand-in that presses nothing. The paste made here has to land in T3's page, not in the deck.
       await click("quote"); await p.wait(300); assert.equal(await inside("document.getElementById('status').textContent"), "");
       await p.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "v", code: "KeyV", modifiers: 4, commands: ["paste"] }); await p.wait(100);
       assert.deepEqual(await p.eval("pasted"), [["BODY", clock("study one", 1) + ", bar 1, First: "]]);
       await click("play"); await p.wait(900); await click("play");
-      assert.ok(await inside("desk.state.pos") > 0);
+      assert.ok(await inside("deck.state.pos") > 0);
       assert.deepEqual([...new Set(await p.eval("calls"))].sort(), ["ui/initialize", "ui/notifications/initialized", "ui/notifications/size-changed"]);
       assert.equal(await inside("[...new Set([...document.querySelectorAll('main *')].filter(e => e.getClientRects().length && !e.closest('#paper, .digits')).map(e => getComputedStyle(e).fontFamily))].join()"), "Panel, sans-serif");
       assert.ok(await inside("['Digits', 'Panel'].every(name => document.fonts.check('20px ' + name))"));
@@ -69,9 +69,9 @@ test("in the thread: the page opens under T3's rules, says its height and calls 
 });
 
 test("a paste that can't be made leaves the line copied and says so", { skip: process.platform !== "darwin" }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "desk-paste-"));
+  const dir = mkdtempSync(join(tmpdir(), "deck-paste-"));
   html("study one"); writeFileSync(join(BUILT, "current.txt"), join(BUILT, "study-one.html"));
-  const made = JSON.parse(spawnSync("python3", ["-B", "-c", "import json,server;print(json.dumps(server.desk_resource()))"], { cwd: join(ROOT, "t3"), encoding: "utf8", maxBuffer: 2 ** 24, env: { ...process.env, SCORE_DESK_BUILT: BUILT, PASTE_WITH: "/usr/bin/false" } }).stdout);
+  const made = JSON.parse(spawnSync("python3", ["-B", "-c", "import json,server;print(json.dumps(server.deck_resource()))"], { cwd: join(ROOT, "t3"), encoding: "utf8", maxBuffer: 2 ** 24, env: { ...process.env, SCORE_DECK_BUILT: BUILT, PASTE_WITH: "/usr/bin/false" } }).stdout);
   try {
     const at = made.text.match(/data-at="([^"]+)"/)[1];
     assert.deepEqual(await (await fetch(at + "/paste")).json(), { pasted: false }); assert.equal((await fetch(at.replace(/\/[^/]+$/, "/guess/paste"))).status, 404);
@@ -81,7 +81,7 @@ test("a paste that can't be made leaves the line copied and says so", { skip: pr
       const { inside, click } = frame(p);
       await p.eval(t => { document.getElementById("f").srcdoc = t; }, framed(made));
       for (let i = 0; i < 60 && !(await p.eval("window.loaded")); i++) await p.wait(100);
-      for (let i = 0; i < 60 && (await inside("!window.desk?.state.bank")); i++) await p.wait(150);
+      for (let i = 0; i < 60 && (await inside("!window.deck?.state.bank")); i++) await p.wait(150);
       await click("quote"); await p.wait(300);
       assert.equal(await inside("document.getElementById('status').textContent"), "Copied. Paste it in your chat.");
     }, { width: 728, height: 1100 });

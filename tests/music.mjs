@@ -52,7 +52,7 @@ export function musicxml(bars, { title = "Study", players = 4 } = {}) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="4.0"><work><work-title>${title}</work-title></work><part-list>${Array.from({ length: players }, (_, p) => `<score-part id="P${p + 1}"><part-name>Player ${p + 1}</part-name></score-part>`).join("")}</part-list>${parts}</score-partwise>\n`;
 }
 
-// ---------------------------------------------------------------- an invented piece with every sign the desk shows
+// ---------------------------------------------------------------- an invented piece with every sign the deck shows
 const eights = (names, marks = "") => names.split(" ").map(name => `${name}:12${marks}`).join(" ");
 /** Thirty bars through 4/4, 3/4, 2/4 and 6/8. The second version changes notes in bars 3 and 20 and adds hairpins, words and chords. */
 export function study(second = false) {
@@ -112,7 +112,7 @@ export const signs = () => musicxml([
 
 // ---------------------------------------------------------------- recordings
 /** What musicxml.py reads in a score, with its repeats taken or left out. */
-export const scoreOf = (path, repeats = true) => JSON.parse(execFileSync("python3", ["-B", "-c", "import json,sys;sys.path.insert(0,'desk');import musicxml,repeats\ntry: s=musicxml.read(sys.argv[1]); print(json.dumps(s.played(repeats.order(s.signs,repeats.choices(s.signs) if sys.argv[2]=='true' else []))))\nexcept musicxml.Unreadable as e: print(json.dumps(dict(error=str(e))))", path, repeats], { cwd: ROOT, encoding: "utf8", maxBuffer: 1e8 }));
+export const scoreOf = (path, repeats = true) => JSON.parse(execFileSync("python3", ["-B", "-c", "import json,sys;sys.path.insert(0,'deck');import musicxml,repeats\ntry: s=musicxml.read(sys.argv[1]); print(json.dumps(s.played(repeats.order(s.signs,repeats.choices(s.signs) if sys.argv[2]=='true' else []))))\nexcept musicxml.Unreadable as e: print(json.dumps(dict(error=str(e))))", path, repeats], { cwd: ROOT, encoding: "utf8", maxBuffer: 1e8 }));
 /** The seconds of every quarter note, at a tempo that bends and never repeats exactly. */
 export function bending(end, pace) { const clock = [.6]; for (let i = 0; i < Math.ceil(end / Q); i++) clock.push(clock.at(-1) + pace * (1 + .12 * Math.sin(i / 7) + .05 * Math.sin(i / 2.3))); return clock; }
 const KEYS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -154,7 +154,7 @@ const FOLDERS = {
 const returning = () => study().replaceAll(/(<measure number="1">.*?)(<\/measure>)/g, `$1${REPEAT.start}$2`).replaceAll(/(<measure number="8">.*?)(<\/measure>)/g, `$1${REPEAT.end}$2`);
 /** A folder of music, made the first time it is asked for. */
 export function folder(name) {
-  const dir = join(BUILT, "music", name), stamp = join(dir, ".made"), now = execFileSync("shasum", [fileURLToPath(import.meta.url), NOCTURNE, ...["musicxml", "printed", "repeats"].map(name => join(ROOT, `desk/${name}.py`))], { encoding: "utf8" });
+  const dir = join(BUILT, "music", name), stamp = join(dir, ".made"), now = execFileSync("shasum", [fileURLToPath(import.meta.url), NOCTURNE, ...["musicxml", "printed", "repeats"].map(name => join(ROOT, `deck/${name}.py`))], { encoding: "utf8" });
   if (existsSync(stamp) && readFileSync(stamp, "utf8") === now) return dir;
   const [files, pace, repeats] = FOLDERS[name](), making = dir + "." + process.pid; rmSync(making, { recursive: true, force: true }); mkdirSync(making, { recursive: true });
   for (const [file, text] of Object.entries(files)) writeFileSync(join(making, file), text);
@@ -170,7 +170,7 @@ const made = new Map();
 /** A folder's page. build.py leaves a page alone when nothing in it has changed. */
 export function page(name) {
   if (!made.has(name)) {
-    const path = execFileSync("python3", ["-B", "-c", "import sys,pathlib;sys.path.insert(0,'desk');import build;print(build.built(sys.argv[1],pathlib.Path(sys.argv[2]),rates=[44])[0])", folder(name), BUILT], { cwd: ROOT, encoding: "utf8" }).trim();
+    const path = execFileSync("python3", ["-B", "-c", "import sys,pathlib;sys.path.insert(0,'deck');import build;print(build.built(sys.argv[1],pathlib.Path(sys.argv[2]),rates=[44])[0])", folder(name), BUILT], { cwd: ROOT, encoding: "utf8" }).trim();
     made.set(name, readFileSync(path, "utf8"));
   }
   return made.get(name);
