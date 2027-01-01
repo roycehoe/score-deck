@@ -124,6 +124,13 @@ test("a folder without timing opens on a guess and says so, and a version whose 
   const odd = await spoil(dir => writeFileSync(join(dir, "1 First.musicxml"), study().replace(/<measure number="30">[^]*?<\/measure>/g, ""))); assert.deepEqual(odd.data.editions.map(e => e.label), ["Second"]); assert.match(odd.notices.join(), /First is left out, because its bars don't match/);
 });
 
+test("--check says which bars the newest version changed, and how, or why it can't be read", async () => {
+  const check = dir => spawnSync("python3", ["-B", join(ROOT, "score_desk.py"), dir, "--check"], { encoding: "utf8" }), { stdout, status } = check(folder("study")); assert.equal(status, 0);
+  assert.match(stdout, /^Second against First:\nbar 1, violin 1\n  was  D5 on beat 1 for 2, p; .*\n  now  D5 on beat 1 for 2, p, crescendo starts; /); assert.match(stdout, /bar 20, violin 1\n  was  C5 on beat 1 for 1; D5 on beat 2 for 0\.5; C5 on beat 2\.5 for 1\.5\n  now  C5 on beat 1 for 1; D5 on beat 2 for 0\.5; E5 on beat 2\.5 for 1\.5/); assert.doesNotMatch(stdout, /bar 4,/);
+  assert.match(check(folder("study ten")).stdout, /Notes 10 has the same notes and signs as Second\./); assert.match(check(folder("signs")).stdout, /no version before it/);
+  await within(async dir => { for (const file of readdirSync(folder("study"))) copyFileSync(join(folder("study"), file), join(dir, file)); writeFileSync(join(dir, "3 Third.musicxml"), "half a fi"); const bad = check(dir); assert.equal(bad.status, 1); assert.match(bad.stderr, /3 Third\.musicxml can't be shown/); });
+});
+
 test("the timing says whether the recording takes a repeat, and without it the recording's length does", async () => {
   const numbers = found => found.data.numbers.slice(6, 10).join(" ");
   for (const [name, order] of [["repeat taken", "7 8 1 2"], ["repeat left out", "7 8 9 10"]]) { assert.equal(numbers(build(folder(name))), order); assert.equal(numbers(await spoil(dir => rmSync(join(dir, "timing.csv")), name)), order, name + ", without its timing"); }

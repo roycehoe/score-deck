@@ -5,6 +5,10 @@
 
 The folder holds a recording and the versions of a string quartet made from it. docs/folder.md describes it. When a
 file in the folder changes, or a new version is added, the page takes it in by itself. Stop it with Control-C.
+
+    python3 score_desk.py FOLDER --check
+
+opens nothing. It reads the folder, says what the desk can't show, and lists the bars the newest version changed.
 """
 
 import argparse
@@ -19,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "desk"))
 import build  # noqa: E402
+import changes  # noqa: E402
 
 BUILT = Path(os.environ.get("SCORE_DESK_BUILT", Path.home() / ".cache/score-desk/browser"))
 LOOK = 1  # seconds between two looks at the folder
@@ -90,14 +95,22 @@ def handler(desk):
     return Handler
 
 
+def check(path):
+    data, notices = build.read(build.Folder(path))
+    print("\n".join([*notices, changes.report(data)]))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("folder", type=Path)
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="print the address and open nothing")
+    p.add_argument("--check", action="store_true", help="only read the folder, and list what the newest version changed")
     args = p.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
     try:
+        if args.check:
+            return check(args.folder)
         desk = Desk(args.folder)
     except build.Refused as error:
         sys.exit(str(error))
