@@ -27,7 +27,7 @@ const frame = p => {
 
 test("in the thread: the page opens under T3's rules, says its height and calls nothing, so T3 has nothing to confirm", async () => {
   const dir = mkdtempSync(join(tmpdir(), "desk-thread-"));
-  const server = spawn("python3", [join(ROOT, "t3/server.py")], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, SCORE_DESK_BUILT: BUILT, PASTE_WITH: "/usr/bin/true" } });
+  const server = spawn("python3", ["-I", join(ROOT, "t3/server.py")], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, SCORE_DESK_BUILT: BUILT, PASTE_WITH: "/usr/bin/true" } });
   let buffer = "", waiting = new Map(), n = 0;
   server.stdout.on("data", d => { buffer += d; for (let i; (i = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(i + 1)) { const m = JSON.parse(buffer.slice(0, i)); waiting.get(m.id)(m); } });
   const rpc = (method, params) => new Promise(ok => { const id = ++n; waiting.set(id, ok); server.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); });

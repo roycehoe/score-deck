@@ -6,7 +6,7 @@ Plays a recording and a string quartet made from it, in step, over the quartet's
 python3 score_desk.py FOLDER
 ```
 
-It needs Python 3 and ffmpeg. [docs/folder.md](docs/folder.md) says what goes in the folder and how an agent changes the notes. [examples/nocturne](examples/nocturne/README.md) is a piece to try.
+It needs Python 3.9 or later and ffmpeg. [docs/folder.md](docs/folder.md) says what goes in the folder and how an agent changes the notes. [examples/nocturne](examples/nocturne/README.md) is a piece to try.
 
 ## What is where
 

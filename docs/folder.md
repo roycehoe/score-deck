@@ -10,7 +10,7 @@ my-piece/
   timing.csv               when each beat happens in the recording
 ```
 
-Open it with `python3 score_desk.py my-piece`. It needs Python 3 and ffmpeg, and opens in the browser.
+Open it with `python3 score_desk.py my-piece`. It needs Python 3.9 or later and ffmpeg, and opens in the browser.
 
 ## The files
 
