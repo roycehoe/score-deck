@@ -14,7 +14,7 @@ Open it with `python3 score_deck.py my-piece`. It needs Python 3.9 or later and 
 
 ## The files
 
-**recording** is one sound file called `recording`, with any ending ffmpeg can read.
+**recording** is one sound file called `recording`, with any ending ffmpeg can read. Without it, the deck plays the versions alone.
 
 **Versions** are MusicXML files, which MuseScore, Sibelius, Finale and Dorico all export, plain (`.musicxml`) or compressed (`.mxl`). The number in front sets the order and the rest is the name on the key. Changed notes show in red against the version before.
 

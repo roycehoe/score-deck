@@ -109,8 +109,7 @@ test("a folder gives its versions in order, its chords and its timing, and says 
 
 test("a folder that is missing something is refused in words that say what to do", async () => {
   const said = async (change, name) => (await spoil(change, name)).refused, timing = text => dir => writeFileSync(join(dir, "timing.csv"), text);
-  assert.match(await said(dir => rmSync(join(dir, "recording.wav"))), /needs one recording, in a file called recording.* It has none/);
-  assert.match(await said(dir => copyFileSync(join(dir, "recording.wav"), join(dir, "recording.mp3"))), /It has 2/);
+  assert.match(await said(dir => copyFileSync(join(dir, "recording.wav"), join(dir, "recording.mp3"))), /has 2 files called recording\. Keep one/);
   assert.match(await said(dir => { rmSync(join(dir, "1 First.musicxml")); rmSync(join(dir, "2 Second.musicxml")); }), /has no score\. Put a MusicXML file in it/);
   assert.match(await said(dir => copyFileSync(join(dir, "1 First.musicxml"), join(dir, "3 first.musicxml"))), /would have the same name on their keys: First, Second, first/);
   assert.match(await said(dir => writeFileSync(join(dir, "recording.wav"), "not a sound")), /ffmpeg couldn't read the sound/);
@@ -122,6 +121,12 @@ test("a folder that is missing something is refused in words that say what to do
 test("a folder without timing opens on a guess and says so, and a version whose bars differ is left out", async () => {
   const guess = await spoil(dir => rmSync(join(dir, "timing.csv"))); assert.equal(guess.data.guessed, true); assert.match(guess.notices.join(), /There is no timing\.csv.* a guess/);
   const odd = await spoil(dir => writeFileSync(join(dir, "1 First.musicxml"), study().replace(/<measure number="30">[^]*?<\/measure>/g, ""))); assert.deepEqual(odd.data.editions.map(e => e.label), ["Second"]); assert.match(odd.notices.join(), /First is left out, because its bars don't match/);
+});
+
+test("a folder without a recording opens on the versions alone, at the times in timing.csv or at the score's own tempo", async () => {
+  const { data, notices } = build(folder("study alone")), beats = beatsOf("study alone"), last = beats.at(-1)[2], step = last - beats.at(-2)[2]; assert.equal(data.loudness, undefined); assert.match(notices.join(), /There is no recording, so the deck plays the versions alone/);
+  assert.ok(Math.abs(data.clock.at(-2) - last) < .001 && Math.abs(data.clock.at(-1) - last - step) < .001, `${data.clock.slice(-2)} after ${last}`);
+  const untimed = await spoil(dir => { rmSync(join(dir, "recording.wav")); rmSync(join(dir, "timing.csv")); }); assert.equal(untimed.data.guessed, false); assert.ok(Math.abs(untimed.data.clock[4] - 4 * 60 / 100) < .001, String(untimed.data.clock[4]));
 });
 
 test("--check says which bars the newest version changed, and how, or why it can't be read", async () => {

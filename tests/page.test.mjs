@@ -224,6 +224,13 @@ test("Play stays down while the music runs and its print never changes, and a ke
   assert.equal(await p.eval(() => document.activeElement.matches("button:focus-visible")), true, "Tab still shows where it is");
 }, size));
 
+test("without a recording there is no key for one, and the quartet plays, loops and solos as before", async () => alone("study alone", async p => {
+  const keys = await p.eval(() => [...document.querySelectorAll("#tracks button")].map(key => key.textContent)); assert.deepEqual(keys, ["First"]);
+  await press(p, "#play"); await p.wait(900); const first = await p.eval(() => deck.state.pos); await p.wait(600); assert.ok(await p.eval(() => deck.state.pos) > first && first > 0, "it plays");
+  await p.eval(() => { deck.jump(deck.s.starts[4]); document.dispatchEvent(new KeyboardEvent("keydown", { key: "2" })); }); await p.wait(300); assert.deepEqual(await p.eval(() => [deck.state.alone, deck.state.playing]), [1, true]);
+  await press(p, "#play"); assert.equal(await p.eval(() => deck.state.playing), false);
+}, size));
+
 test("the theme keys go from one named theme to the next, and back like a CD player", async () => alone("study one", async p => {
   const now = () => p.eval(() => [document.getElementById("theme").textContent, deck.s.bar(deck.state.pos)]), went = [await now()];
   while (!(await p.eval(() => document.getElementById("nextTheme").disabled))) { await press(p, "#nextTheme"); went.push(await now()); assert.ok(went.length < 200); }

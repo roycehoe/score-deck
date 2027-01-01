@@ -144,6 +144,7 @@ const FOLDERS = {
   "nocturne two": () => [{ "1 Score.musicxml": nocturne(), "2 Second try.musicxml": secondTry(nocturne()) }, .5],
   study: () => [{ "1 First.musicxml": study(), "2 Second.musicxml": study(true) }, .6],
   "study one": () => [{ "1 First.musicxml": study() }, .6],
+  "study alone": () => [{ "1 First.musicxml": study() }, .6, undefined, false],
   signs: () => [{ "1 Score.musicxml": signs() }, .8],
   "repeat taken": () => [{ "1 Score.musicxml": returning() }, .6],
   "repeat left out": () => [{ "1 Score.musicxml": returning() }, .6, false],
@@ -156,11 +157,12 @@ const returning = () => study().replaceAll(/(<measure number="1">.*?)(<\/measure
 export function folder(name) {
   const dir = join(BUILT, "music", name), stamp = join(dir, ".made"), now = execFileSync("shasum", [fileURLToPath(import.meta.url), NOCTURNE, ...["musicxml", "printed", "repeats"].map(name => join(ROOT, `deck/${name}.py`))], { encoding: "utf8" });
   if (existsSync(stamp) && readFileSync(stamp, "utf8") === now) return dir;
-  const [files, pace, repeats] = FOLDERS[name](), making = dir + "." + process.pid; rmSync(making, { recursive: true, force: true }); mkdirSync(making, { recursive: true });
+  const [files, pace, repeats, recording = true] = FOLDERS[name](), making = dir + "." + process.pid; rmSync(making, { recursive: true, force: true }); mkdirSync(making, { recursive: true });
   for (const [file, text] of Object.entries(files)) writeFileSync(join(making, file), text);
   const score = scoreOf(join(making, Object.keys(files)[0]), repeats), end = score.bars.reduce((a, b) => a + b, 0), clock = bending(end, pace); let start = 0;
   writeFileSync(join(making, "timing.csv"), "bar,beat,seconds\n" + score.bars.map((length, b) => { const rows = []; for (let x = Math.ceil(start / Q) * Q; x < start + length; x += Q) rows.push(`${score.numbers[b]},${(x - start) / Q + 1},${clock[x / Q].toFixed(4)}\n`); start += length; return rows.join(""); }).join(""));
-  writeFileSync(join(making, "recording.wav"), recorded(score, clock)); writeFileSync(join(making, ".made"), now);
+  if (recording) writeFileSync(join(making, "recording.wav"), recorded(score, clock));
+  writeFileSync(join(making, ".made"), now);
   rmSync(dir, { recursive: true, force: true }); renameSync(making, dir);
   return dir;
 }

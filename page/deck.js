@@ -13,7 +13,7 @@ const say = text => { $("status").textContent = text; writeScreen(); };
 
 // ---------------------------------------------------------------- versions
 const editions = s.editions.map(e => ({ ...e, view: Core.view(s, e.cells) }));
-const top = editions.at(-1), versions = [{ key: "recording", label: "Recording" }, ...editions];
+const top = editions.at(-1), versions = [...($("recording") ? [{ key: "recording", label: "Recording" }] : []), ...editions];
 // What is heard and which score is on screen. They differ while the recording plays.
 let key = top.key, shown = top, pos = 0, playing = false, looping = false, lo = 1, hi = 1, loopStart = 0, rate = 1, alone = null;
 /** The edition one step earlier, which the red notes compare against. */
@@ -39,7 +39,7 @@ function track(id) {
   $(id).textContent = "";
   return audio;
 }
-const recording = track("recording"), performanceTrack = $("performance") && track("performance");
+const recording = $("recording") && track("recording"), performanceTrack = $("performance") && track("performance");
 let tape = performanceTrack || recording;
 
 /** Cut the one sample file into notes. Each loop is crossfaded so its seam can't click. */
@@ -136,11 +136,11 @@ function loudness(v) {
   return lufs(mean(blocks.filter(b => lufs(b) > floor)));
 }
 // Every version comes down to the quietest one, by one gain for the whole piece. Nothing is turned up, so nothing can clip.
-const measured = { recording: data.loudness, ...Object.fromEntries(editions.map(e => [e.key, e === top && performanceTrack ? data.performanceLevel : loudness(e.view)])) }, quietest = Math.min(...Object.values(measured));
+const measured = { ...(recording && { recording: data.loudness }), ...Object.fromEntries(editions.map(e => [e.key, e === top && performanceTrack ? data.performanceLevel : loudness(e.view)])) }, quietest = Math.min(...Object.values(measured));
 /** The gain a version plays at. */
 const trim = k => 10 ** ((quietest - measured[k]) / 20);
 const topFromNotes = performanceTrack ? Math.min(1, 10 ** ((quietest - loudness(top.view)) / 20)) : trim(top.key);
-recording.volume = trim("recording");
+if (recording) recording.volume = trim("recording");
 if (performanceTrack) performanceTrack.volume = trim(top.key);
 
 /** The quartet, played from its notes a quarter second ahead. */
@@ -252,7 +252,7 @@ const heard = () => Math.max(startedAt, (taped() ? tape.currentTime : band.now()
 /** The place being sent out, in seconds. It is ahead of the place being heard. */
 const playhead = () => taped() ? tape.currentTime : band.sec + (ac.currentTime - band.at) * band.rate;
 function sync() { if (playing && (!taped() || !tape.seeking)) pos = s.unit(heard()); }
-function halt() { ticket++; tape.pause(); metronome.stop(); if (taped() || band.on) tone.stop(); if (band.on) band.stop(); }
+function halt() { ticket++; tape?.pause(); metronome.stop(); if (taped() || band.on) tone.stop(); if (band.on) band.stop(); }
 function show(on) { playing = on; $("play").setAttribute("aria-pressed", String(on)); }
 function pause() { sync(); show(false); halt(); draw(); }
 function start() {

@@ -188,6 +188,8 @@ def as_recorded(score, sound, length):
 
 
 def find(folder):
+    if not folder.recording:
+        raise build.Refused(f"{folder.path.name} has no recording to find the beats in.")
     sound = heard(folder.recording)
     length = len(sound[0]) / FPS
     score = as_recorded(musicxml.read(folder.versions[-1]), sound, length)

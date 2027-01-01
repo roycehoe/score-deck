@@ -76,6 +76,12 @@ def from_tempos(tempos, end):
     return [*found, (end, seconds)]
 
 
+def end_at_last_speed(found, end):
+    """When the score ends if the last stretch keeps its speed, for a score with no recording to say so."""
+    (a, s), (b, t) = found[-2:]
+    return t + (end - b) * (t - s) / (b - a)
+
+
 def clock(found, end, length):
     """The seconds of each quarter note from the start to the end of the score. The last is the end of the recording."""
     found = list(found)

@@ -1,6 +1,6 @@
 """Builds the page for one folder of music. docs/folder.md says what goes in the folder.
 
-The page is one HTML file that holds the recording, every version of the score and the string sounds, so it needs
+The page is one HTML file that holds the recording if there is one, every version of the score and the string sounds, so it needs
 nothing from the network. Nothing in the folder is written to.
 """
 
@@ -57,14 +57,15 @@ class Folder:
         files = [f for f in self.path.iterdir() if f.is_file() and not f.name.startswith(".")]
         self.versions = sorted((f for f in files if f.suffix.lower() in SCORES), key=lambda f: natural(f.stem))
         recordings = [f for f in files if f.stem.lower() == "recording" and f.suffix.lower() in AUDIO]
-        if len(recordings) != 1:
-            raise Refused(f"{self.path.name} needs one recording, in a file called recording with an ending such as .mp3. It has {len(recordings) or 'none'}.")
+        if len(recordings) > 1:
+            raise Refused(f"{self.path.name} has {len(recordings)} files called recording. Keep one.")
         if not self.versions:
             raise Refused(f"{self.path.name} has no score. Put a MusicXML file in it for each version.")
         labels = [label(f.stem) for f in self.versions]
         if len(set(map(slug, labels))) != len(labels) or "recording" in map(slug, labels):
             raise Refused(f"Two versions in {self.path.name} would have the same name on their keys: {', '.join(labels)}.")
-        self.recording = recordings[0]
+        # Without one, the deck plays the versions alone.
+        self.recording = recordings[0] if recordings else None
         timed = self.path / TIMING
         self.timing = timed if timed.exists() else None
         # The newest version may come with a finished performance, in a sound file of the same name.
@@ -73,7 +74,7 @@ class Folder:
 
     @property
     def files(self):
-        return [self.recording, *self.versions, *(f for f in (self.timing, self.performance) if f)]
+        return [*self.versions, *(f for f in (self.recording, self.timing, self.performance) if f)]
 
     def mark(self):
         """Changes whenever a file the page is built from changes."""
@@ -134,10 +135,10 @@ def order_of(score, folder, seconds):
     if folder.timing:
         rows = timing.timed(folder.timing, score.bars)
         return repeats.order(score.signs, repeats.taken_by(score.signs, timing.visits(rows))), rows
-    # Without the timing, the recording's own length says whether it takes the repeats.
+    # Without the timing, the recording's own length says whether it takes the repeats. Without a recording they are all taken.
     everything, straight = (repeats.order(score.signs, taken) for taken in (repeats.choices(score.signs), ()))
-    if everything == straight:
-        return straight, None
+    if everything == straight or not seconds:
+        return everything, None
     return min(everything, straight, key=lambda order: abs(tempo_guess(score.played(order))[-1][1] - seconds)), None
 
 
@@ -147,7 +148,7 @@ def tempo_guess(played):
 
 def read(folder):
     """What the page is told about a folder, and what somebody opening it should know."""
-    scores, notices, seconds = [(path, score_of(path)) for path in folder.versions], [], duration(folder.recording)
+    scores, notices, seconds = [(path, score_of(path)) for path in folder.versions], [], duration(folder.recording) if folder.recording else None
     newest = scores[-1][1]
     try:
         order, rows = order_of(newest, folder, seconds)
@@ -163,7 +164,11 @@ def read(folder):
         newest = kept[-1][1]
         bars, end = newest["bars"], sum(newest["bars"])
         if rows:
-            clock = timing.clock(timing.places(folder.timing, rows, order, scores[-1][1].bars), end, seconds)
+            found = timing.places(folder.timing, rows, order, scores[-1][1].bars)
+            clock = timing.clock(found, end, seconds or timing.end_at_last_speed(found, end))
+        elif not folder.recording:
+            guess = tempo_guess(newest)
+            clock = timing.clock(guess, end, guess[-1][1])
         else:
             guess = tempo_guess(newest)
             # The guess may be longer or shorter than the recording, so it is stretched to fit.
@@ -171,12 +176,16 @@ def read(folder):
             notices.append(f"There is no {TIMING}, so where each bar falls in the recording is a guess from the score's tempo marks.")
     except timing.Untimed as error:
         raise Refused(str(error)) from None
+    if not folder.recording:
+        notices.append("There is no recording, so the deck plays the versions alone.")
     data = dict(
         song=slug(folder.path.name), title=newest["title"] or folder.path.name, bars=bars, numbers=newest["numbers"], barlines=newest["barlines"], meters=newest["meters"], keys=newest["keys"], clefs=newest["clefs"],
-        clock=[round(t, 5) for t in clock], guessed=not folder.timing, loudness=loudness(folder.recording),
+        clock=[round(t, 5) for t in clock], guessed=bool(folder.recording and not folder.timing),
         themes=newest["marks"], samples=json.loads((SOUNDS / "strings.json").read_text()),
         editions=[dict(key=slug(label(path.stem)), label=label(path.stem), rows=score["rows"], chart=chart(score["chords"])) for path, score in kept],
     )
+    if folder.recording:
+        data["loudness"] = loudness(folder.recording)
     if folder.performance:
         data["performanceLevel"] = loudness(folder.performance)
     return data, notices
@@ -197,7 +206,7 @@ def page(folder, limit=None, rates=RATES):
         "<script>" + (PAGE / "vendor/abcjs-basic-min.js").read_text().replace("</script", "<\\/script") + "</script>",
         *("<script>" + (PAGE / name).read_text() + "</script>" for name in SCRIPTS),
     ])
-    tracks = {"recording": folder.recording, **({"performance": folder.performance} if folder.performance else {})}
+    tracks = {name: path for name, path in (("recording", folder.recording), ("performance", folder.performance)) if path}
     for rate in rates:
         sound = "".join(script("application/octet-stream", name, base64.b64encode(encode(path, rate)).decode()) for name, path in tracks.items())
         whole = html.replace("<!--PARTS-->", sound + "\n" + fixed)
