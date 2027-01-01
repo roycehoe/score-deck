@@ -7,3 +7,12 @@ Private for now. It will be public later, with its whole history, so treat every
 - It works with any agent and in an ordinary browser. Anything that only one chat app needs stays in its own small part, and the desk runs without it.
 - String quartets only.
 - Keep paths on one person's computer out of the code.
+- To change notes in somebody's quartet, read [docs/folder.md](docs/folder.md).
+
+## Working on the code
+
+- Run the tests before a commit: `node tests/music.mjs && node --test --test-concurrency=4 tests/*.test.mjs`, about a minute and a half.
+- `tests/music.mjs` makes the music they run on. Add a sign to its `study` when a test needs one.
+- The page fits in 760 px of height at T3 Code's width, and nothing on it moves when the line or the version changes.
+- A page for T3 Code stays under 5 MB, which is its limit.
+- `desk/musicxml.py` counts every sign it can't show in `left_out`. A sign that is dropped without being counted is a bug.
