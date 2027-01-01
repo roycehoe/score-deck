@@ -88,6 +88,19 @@ await p.eval(() => deck.pause()); await p.wait(200); const after = await level()
   assert.ok(before > .005 && after < before / 1000, JSON.stringify({ before, after }));
 }, size));
 
+test("an iPhone is told the deck plays music, and Play wakes the sound after a call", async () => alone("study one", async p => {
+  // Chromium has no audio session and is never interrupted, so both are stood in for.
+  const heard = await p.eval(() => {
+    Object.defineProperty(navigator, "audioSession", { value: { type: "auto" } });
+    const quiet = navigator.audioSession.type; deck.start(); deck.pause();
+    const { ac } = deck.state; let woken = 0;
+    Object.defineProperty(ac, "state", { value: "interrupted" }); ac.resume = async () => { woken++; };
+    deck.start(); deck.pause();
+    return { quiet, playing: navigator.audioSession.type, woken: woken > 0 };
+  });
+  assert.deepEqual(heard, { quiet: "auto", playing: "playback", woken: true });
+}, size));
+
 test("a held piano key keeps sounding and stops when it is let go", async () => alone("study one", async p => {
   // Read the page's own output through a meter on its last gain.
   await p.eval(() => { deck.start(); deck.pause(); const { ac } = deck.state; window.meter = new AnalyserNode(ac, { fftSize: 2048 }); deck.output().connect(meter); });

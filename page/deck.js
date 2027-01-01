@@ -72,11 +72,14 @@ function wire(context, to = context.destination) {
 }
 function wake() {
   if (!ac) {
+    // An iPhone on silent mutes a page's sound unless the page says it plays music.
+    if (navigator.audioSession) navigator.audioSession.type = "playback";
     // Some sound cards run at 192 kHz, where the tone filter would be four times as blunt.
     ac = new AudioContext({ latencyHint: "interactive", sampleRate: 48000 }); programme = new GainNode(ac); master = new GainNode(ac); master.connect(ac.destination);
     const level = new GainNode(ac, { gain: trim(top.key) }); level.connect(master); keyBuses = wire(ac, level);
   }
-  if (ac.state === "suspended") ac.resume();
+  // After a call, an iPhone leaves the sound "interrupted" instead of "suspended".
+  if (ac.state !== "running") ac.resume();
   return ac;
 }
 /** How a note is played: its sample, how long it is held and how loud it is at any second of it. */
