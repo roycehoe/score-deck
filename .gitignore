@@ -7,3 +7,4 @@ node_modules/
 *.wav
 *.ogg
 *.m4a
+!sounds/strings.ogg

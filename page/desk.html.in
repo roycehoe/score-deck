@@ -1,0 +1,193 @@
+<!doctype html>
+<!--MARK-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Score desk</title>
+<!-- One box, after four CD players. From the Technics SL-P120 come the keys pushed together in blocks, the numbered display and the black finish. From
+     the Technics SL-P3 comes the scale under the slider, with a mark for each theme. The Revox B225 has its everyday keys on the right, one red key and a
+     silver finish, and the Studer D731 has the two large keys by the right corner. A key with a lamp stays down until it is pressed again or another is
+     chosen. A key without one springs back. The colours are Nord. The lettering is Michroma, after the Microgramma that audio panels used. The display
+     has DSEG for its numbers. Its words are on a dot screen and the notes over the piano on a board of LEDs, both drawn dot by dot.
+     The score is dots too, as on a computer's monitor. Under it, unseen, is the engraved score, spaced for MuseScore's Edwin. fonts/ has the terms of each. -->
+<style>
+@font-face{font-family:"Score text";src:url(fonts/score-text-roman.woff2)}
+@font-face{font-family:"Score text";font-style:italic;src:url(fonts/score-text-italic.woff2)}
+@font-face{font-family:"Score text";font-weight:700;src:url(fonts/score-text-bold.woff2)}
+@font-face{font-family:Panel;src:url(fonts/Michroma.woff2)}
+@font-face{font-family:Digits;src:url(fonts/DSEG7Classic-BoldItalic.woff2)}
+/* One black finish. The Light key turns over the score's screen and changes nothing else. */
+@property --ink{syntax:"<color>";inherits:true;initial-value:#0000}
+@property --faint{syntax:"<color>";inherits:true;initial-value:#0000}
+@property --rule{syntax:"<color>";inherits:true;initial-value:#0000}
+@property --playing{syntax:"<color>";inherits:true;initial-value:#0000}
+@property --changed{syntax:"<color>";inherits:true;initial-value:#0000}
+:root{color-scheme:dark;
+ --night0:#2e3440;--night2:#434c5e;--night3:#4c566a;--snow0:#d8dee9;--snow1:#e5e9f0;--snow2:#eceff4;
+ --frost1:#88c0d0;--frost3:#5e81ac;--yellow:#ebcb8b;--green:#a3be8c;--muted:#a8aeba;--glass:#1c2028;
+ --face:var(--night0);--print:var(--snow0);--well:#171a21;--key:var(--night2);--legend:var(--snow2);--shine:#5a657b;--unlit:#262b35;
+ --paper:#242933;--ink:var(--snow1);--faint:var(--muted);--rule:var(--night2);--playing:var(--frost1);--changed:#e08a92}
+#sheet{--paper:#10151c;--ink:#e6eef5;--faint:#b3c3d2;--rule:#2b3644;--playing:#7fe0f5;--changed:#ff8c94}
+.lamp #sheet{--ink:#1a2028;--faint:#465160;--rule:#b6c1cd;--playing:#17598a;--changed:#a32a36}
+*{box-sizing:border-box}
+/* The case has the keys' grain, fainter. Print on a machine can't be picked up, so no words can be selected. */
+body{--calm:color-mix(in srgb,var(--face) 65%,#0000);margin:0;background:linear-gradient(var(--calm),var(--calm)),var(--grain) 0 0/128px,var(--face);color:var(--print);font:11px/16px Panel,sans-serif;user-select:none;-webkit-user-select:none}
+main{max-width:1090px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr);border:1px solid var(--well)}
+section+section{border-top:1px solid var(--well)}
+[hidden]{display:none!important}
+button,input{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--frost3);outline-offset:1px}
+/* Moulded plastic, worn a little. --use is how much a key has been pressed, from 0 to 1, and its grain is polished smooth to match. --at is where along its top edge the light falls. */
+:root{--grain:url(data:image/png;base64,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);--lit:255 255 255;--lip:#4c566a;--crown:linear-gradient(#ffffff17,#ffffff05 40%,#0000 60%,#0000002e);--rub:.14;--dusk:#0000004d;--veil:linear-gradient(#0000,#0000);--under:#1d212a}
+.block{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1px;padding:1px;background:var(--well);border-radius:2px;box-shadow:0 1px var(--lip)}
+.block button{--use:0;--at:34%;position:relative;min-height:32px;padding:4px;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;color:var(--legend);border:0;border-radius:2px;
+ background:radial-gradient(ellipse 60% 1px at var(--at) 0,var(--shine),#0000) 0 0/100% 2px no-repeat,radial-gradient(ellipse 46% 62% at 52% 60%,rgb(var(--lit)/calc(var(--use)*var(--rub))),#0000),var(--crown),radial-gradient(ellipse 44% 58% at 52% 58%,rgb(from var(--key) r g b/var(--use)) 35%,#0000),var(--grain) var(--gx,0) var(--gy,0)/56px var(--key);
+ box-shadow:inset 1px 0 rgb(var(--lit)/.05),inset -1px 0 #0000001f,inset 0 -2px 1px var(--under)}
+.block button:active,.block [aria-pressed=true]{--shine:#0000;--crown:linear-gradient(var(--dusk) 0,#0000 75%),var(--veil);padding:7px 4px 1px;box-shadow:inset 0 3px 3px -1px #0009,inset 2px 0 2px -1px #0006,inset -2px 0 2px -1px #0006}
+.block button:active{padding:8px 4px 0}
+.block button:nth-child(2n){--at:58%;--gx:-19px;--gy:-31px}
+.block button:nth-child(3n){--at:22%;--gx:-41px;--gy:-9px}
+.block button:nth-child(4n){--at:71%;--gx:-7px;--gy:-22px}
+#prev,#modes :first-child,#tracks :last-child{--use:.5}
+#next,#quote,#play{--use:1;--gx:-29px;--at:44%}
+.block svg{width:14px;height:14px;flex:none;fill:currentColor}
+.block [aria-pressed]::before{content:"";position:absolute;top:4px;left:calc(50% - 8px);width:16px;height:3px;background:var(--unlit)}
+.block [aria-pressed=true]::before{background:#7fa35f;box-shadow:0 0 5px var(--green)}
+.block [aria-pressed=mixed]::before{background:#d9a93f;box-shadow:0 0 5px var(--yellow)}
+#window{padding:4px 12px;display:flex;gap:12px}
+/* What the machine writes itself is behind glass, as the red LEDs are. */
+.glass{background:var(--glass);border:1px solid var(--well);box-shadow:inset 0 0 8px #000}
+#counters{padding:0 6px;display:flex;align-items:center;gap:8px;color:var(--muted);text-align:right;font-size:9px;line-height:12px}
+#message{height:48px;padding:2px 3px 2px 4px}
+#message.more{cursor:pointer}
+#screen{display:block}
+#words{position:absolute;opacity:0;pointer-events:none}
+.digits{position:relative;display:block;margin-top:4px;font:22px/26px Digits;color:var(--frost1);mask:linear-gradient(97deg,#000 20%,#000b 42%,#000 60%,#000c 84%,#000)}
+#barNumber{width:2.45em}
+#clock{width:3.47em}
+.digits::before{content:attr(data-unlit);position:absolute;right:0;top:0;opacity:.09}
+#scale{flex:1;min-width:0}
+#seek{appearance:none;display:block;width:100%;height:16px;margin:2px 0 0;background:none;cursor:pointer}
+#seek::-webkit-slider-runnable-track{height:4px;background:linear-gradient(90deg,var(--glass) var(--from,0%),var(--green) var(--from,0%) var(--to,0%),var(--glass) var(--to,0%))}
+#seek::-webkit-slider-thumb{appearance:none;width:12px;height:18px;margin-top:-7px;background:linear-gradient(90deg,#0000 5px,var(--snow2) 5px 7px,#0000 7px),linear-gradient(#6b7689,var(--night2));box-shadow:0 0 0 1px #0d0f13}
+#ticks{position:relative;height:5px;margin:1px 6px 0}
+#ticks i{position:absolute;top:0;width:1px;height:5px;background:var(--print);opacity:.7}
+#keys{padding:6px 12px;display:grid;grid-template-columns:repeat(2,minmax(0,20fr)) repeat(2,minmax(0,23fr));gap:6px 12px}
+#tracks{grid-column:span 2}
+#tracks:has(:nth-child(4)):not(:has(:nth-child(5))) button{font-size:10px}
+#tracks:has(:nth-child(5)){grid-column:1/-1}
+.pair{display:grid;grid-template-columns:1fr 54px 1fr;align-items:center;text-align:center}
+#rate button{padding-inline:0}
+#aids{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:8px}
+#aids button{padding-inline:0}
+#quote{color:var(--snow2);--key:#9b4851;--under:#5e2a31;--rub:.04;--dusk:#0000004d;--veil:linear-gradient(#0000,#0000)}
+#quote:not(:active){--shine:#cf8189;--crown:linear-gradient(#ffffff14,#0000 40%,#0000 60%,#0000002e)}
+/* The score is on the tube of a computer from the early 90s. Its glass bulges, the beam leaves dark lines between the rows, and each dot glows a little.
+   The Light key turns the picture over, to dark notes on a bright screen, as the paper-white monitors had them. */
+#score{position:relative;padding:4px 12px 0}
+#score+section{border-top:0}
+#sheet{position:relative;overflow-x:auto;scrollbar-width:none;background:var(--paper);color:var(--ink);border:1px solid #05070a;border-radius:16px/13px;box-shadow:0 1px var(--lip);transition:--ink .25s,--faint .25s,--rule .25s,--playing .25s,--changed .25s}
+#sheet::before,#sheet::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 75% 85% at 50% 48%,#243343,#18212c 60%,#0d1218)}
+#sheet::after{background:radial-gradient(ellipse 75% 85% at 50% 48%,#f2f6fa,#dbe3ea 60%,#a9b4c0);opacity:0;transition:opacity .25s;z-index:0}
+.lamp #sheet::after{opacity:1}
+#score::before,#score::after{content:"";position:absolute;inset:5px 13px 1px;z-index:2;border-radius:15px/12px;pointer-events:none}
+#score::before{background:repeating-linear-gradient(#0000 0 .5px,#0005 .5px 1px)}
+.lamp #score::before{background:repeating-linear-gradient(#0000 0 .5px,#ffffff38 .5px 1px)}
+#score::after{box-shadow:inset 0 0 0 2px #06080b,inset 0 0 20px 3px #000b,inset 0 3px 0 -1px #ffffff14}
+.lamp #score::after{box-shadow:inset 0 0 0 2px #06080b,inset 0 0 18px 2px #0006}
+#dots{position:absolute;left:0;top:0;z-index:1;image-rendering:pixelated;pointer-events:none;filter:drop-shadow(0 0 1.5px #a9d4f080)}
+.lamp #dots{filter:none}
+/* The engraved score and its words, under the dots that show them. */
+#bars,#chords{-webkit-text-fill-color:#0000}
+#names,#under,#staff{opacity:0}
+#paper{position:relative;z-index:1;zoom:.6;min-width:1067px;font-family:"Score text",serif}
+#bars{position:relative;height:25px}
+#bars button{position:absolute;top:0;height:25px;padding:0;background:none;border:0}
+#names{position:relative;height:22px}
+#names span,#chords>*{position:absolute;top:0;overflow:hidden;white-space:nowrap}
+#chords{position:relative;height:20px}
+#chords>*{height:20px;padding:0;background:none;border:0}
+#chords .label{left:8px}
+#stave{position:relative;cursor:pointer}
+#stave>svg{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#staff{position:relative;height:100%;overflow:visible!important}
+#staff svg{display:block;overflow:visible}
+#staff .hush .abcjs-time-signature.abcjs-m0{display:none}
+#staff text{font-family:inherit}
+#staff .abcjs-annotation{font-style:italic;font-size:15px}
+#staff .abcjs-voice-name{transform:translateY(-4px);font-size:18px;font-weight:400;cursor:pointer}
+#staff .abcjs-annotation.tempo{font-style:normal;font-weight:700}
+#cursor{stroke:var(--playing);shape-rendering:crispEdges}
+#above{filter:drop-shadow(0 0 5px #7fe0f5)}
+.lamp #above{filter:none}
+#ranges{position:relative;height:25px;font-size:9px;line-height:15px}
+#ranges div{position:absolute;top:0;display:flex;justify-content:space-between;padding:0 4px;border:solid color-mix(in srgb,var(--print) 55%,var(--face));border-width:0 1px 2px}
+/* Each key has a front edge. A pressed key loses it and sits in the shadow of its neighbours. */
+#piano{position:relative;height:60px;overflow:hidden;background:var(--snow2);border-top:1px solid var(--night3);touch-action:none}
+#piano::after{content:"";position:absolute;inset:0 0 auto;height:7px;z-index:2;background:linear-gradient(#0009,#0000);pointer-events:none}
+#piano button{position:absolute;top:0;height:100%;padding:0 0 8px;display:flex;align-items:flex-end;justify-content:center;border:0;border-right:1px solid #b8c0ce;box-shadow:inset 1px 0 #fff,inset -1px 0 #0000001a,inset 0 -5px #c3cad6,inset 0 -6px #9aa4b5;border-radius:0;background:var(--snow2);color:var(--night3);font-size:8px;line-height:1;touch-action:none;transition:none}
+#piano button.sharp{height:60%;background:var(--night0);border:0;border-radius:0 0 2px 2px;z-index:1;box-shadow:inset 1px 0 #ffffff24,inset -1px 0 #0006,inset 0 -5px #485164,inset 0 -6px #14181f,2px 1px 0 #0000002e}
+#piano button.within{background:#c3dbe4}
+#piano button.sharp.within{background:#41606f}
+#piano button.tone{background:var(--yellow)}
+#piano button.sharp.tone{background:#b8924a}
+#piano button.root,#piano button.sharp.root{background:#d08770}
+#piano button.held,#piano button.sharp.held{background:var(--frost1)}
+#piano button.held{padding-bottom:4px;box-shadow:inset 0 9px 8px -5px #0007,inset 2px 0 3px -1px #0005,inset -2px 0 3px -1px #0005,inset 0 -1px #5f93a3}
+#piano button.sharp.held{box-shadow:inset 0 6px 6px -3px #0009,inset 0 -2px #4f8291}
+#tone{padding:5px 12px 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+#panel{padding:6px 12px;display:grid;grid-template-columns:72px minmax(0,1fr) 72px 72px;gap:12px}
+#board{position:relative;height:34px;overflow:hidden;background:#140e0f;border:1px solid var(--well);box-shadow:inset 0 0 8px #000}
+#board>svg{position:absolute;width:100%;height:100%}
+#lamps{opacity:0;transition:opacity .22s}
+#lamps.on{opacity:1;transition-duration:.07s}
+#pitches,#chord{position:absolute;opacity:0;pointer-events:none}
+@media(max-width:560px){#keys{grid-template-columns:1fr 1fr}#window{flex-wrap:wrap}#counters{padding-block:4px}#scale{flex-basis:100%}#panel{grid-template-columns:56px minmax(0,1fr) 56px 56px}#ranges{font-size:7px}#piano button{font-size:5px}}
+</style>
+</head>
+<body>
+<main>
+<section id="score" aria-label="Score">
+ <div id="sheet"><div id="paper"><div id="bars"></div><div id="names"></div><div id="chords" role="group"></div><div id="stave"><svg id="under" aria-hidden="true"></svg><div id="staff"></div><svg id="above" aria-hidden="true"><line id="cursor" stroke-width="1.67"/></svg></div></div><canvas id="dots" aria-hidden="true"></canvas></div>
+</section>
+<section id="instrument" aria-label="Piano">
+ <div id="tone">
+  <div id="registers" class="block" role="group" aria-label="Part of the pitch range"></div>
+  <div id="modes" class="block" role="group" aria-label="What to do with that part"></div>
+ </div>
+ <div id="panel">
+  <div class="block"><button id="hold" aria-pressed="false" title="Keep keys sounding after you let go, to build a chord">Hold</button></div>
+  <div id="board">
+   <svg aria-hidden="true"><defs>
+    <pattern id="unlit" width="3" height="3" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1" fill="#3a2426"/></pattern>
+    <filter id="glow" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="2"/></filter></defs>
+    <svg x="100%" overflow="visible"><rect x="-1500" width="1500" height="33" fill="url(#unlit)"/>
+     <g id="lamps" fill="none" stroke-linecap="round"><path stroke="#ff3b2b" stroke-width="3" opacity=".75" filter="url(#glow)"/><path stroke="#ff5140" stroke-width="2.3"/><path stroke="#ffc4b0" stroke-width=".9"/></g></svg></svg>
+   <output id="chord"></output><output id="pitches"></output>
+  </div>
+  <div class="block"><button id="clear" title="Stop held notes, empty the display and put out a chord's keys" disabled>Clear</button></div>
+  <div class="block"><button id="light" aria-pressed="false" title="Dark notes on a bright screen">Light</button></div>
+ </div>
+ <div id="ranges"></div>
+ <div id="piano" role="group" aria-label="Keys"></div>
+</section>
+<section id="window" aria-label="Display">
+ <div id="counters" class="glass"><div>Bar<span id="barNumber" class="digits" data-unlit="888"></span></div>
+ <div>Time<span id="clock" class="digits" data-unlit="88:88"></span></div></div>
+ <div id="scale"><div id="message" class="glass"><canvas id="screen" aria-hidden="true"></canvas><div id="words"><span id="theme"></span> <span id="total"></span> <span id="status" role="status"></span> <span id="against"></span></div></div><input id="seek" type="range" min="0" step="0.01" value="0" aria-label="Position" title="Drag to a bar. Each mark is the start of a theme"><div id="ticks" aria-hidden="true"></div></div>
+</section>
+<section id="keys" aria-label="Controls">
+ <nav id="tracks" class="block" aria-label="Listen to"></nav>
+ <div id="rate" class="block" role="group" aria-label="Speed"></div>
+ <div id="aids"><div class="block"><button id="loop" aria-pressed="false" title="Press at the first bar, again at the last bar, and once more to stop (L)">A-B loop</button></div><div class="block"><button id="metronome" aria-pressed="false" title="Click on every beat, higher at the start of a bar (M)">Metronome</button></div></div>
+ <div class="pair"><div class="block"><button id="lastTheme" aria-label="Last theme" title="Start of this theme, or the one before (shift and left arrow)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h2v12H2zM14 2v12L5 8z"/></svg></button></div>Theme<div class="block"><button id="nextTheme" aria-label="Next theme" title="Next theme (shift and right arrow)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 2h2v12h-2zM2 2v12l9-6z"/></svg></button></div></div>
+ <div class="pair"><div class="block"><button id="prev" aria-label="Last bar" title="Previous bar (left arrow)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12L0 8zM16 2v12L8 8z"/></svg></button></div>Bar<div class="block"><button id="next" aria-label="Next bar" title="Next bar (right arrow)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M0 2v12l8-6zM8 2v12l8-6z"/></svg></button></div></div>
+ <div class="block"><button id="quote" title="Insert time, bar, version and notes into chat (Q)">Quote</button></div>
+ <div class="block"><button id="play" aria-pressed="false" title="Play or pause (space)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M0 2v12l8-6zM10 2h2v12h-2zM14 2h2v12h-2z"/></svg>Play / Pause</button></div>
+</section>
+</main>
+<!--PARTS-->
+</body>
+</html>
