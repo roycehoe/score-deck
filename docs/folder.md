@@ -33,13 +33,52 @@ bar,beat,seconds
 2,1,2.90
 ```
 
-Beats count quarter notes from 1, whatever the meter, so the second dotted beat of a 6/8 bar is beat 2.5. Not every beat needs a row, because the deck spreads the time evenly between two rows. Without the file the deck guesses from the tempo marks, and says so on its display.
+Beats count quarter notes from 1, whatever the meter, so the second dotted beat of a 6/8 bar is beat 2.5. Not every beat needs a row, because the deck spreads the time evenly between two rows. The end needs no row either. Without the file the deck guesses from the tempo marks, and says so on its display.
 
 Where the recording takes a repeat, list the bars again in the order they are played, under the numbers they have in the score. After bar 8 comes bar 1 again, at a later time. Where the recording leaves the repeat out, so does the file, and the deck plays and shows the bars in the order the file gives.
 
 `python3 find_timing.py my-piece` writes the file by matching the recording's sound to the newest version, and works out which repeats the recording takes. It needs numpy, and a version that follows the recording bar for bar. Turn the metronome on and listen to check it. Where the clicks drift, correct the rows there.
 
 **A finished performance** of the newest version can go in too, as a sound file with the same name, such as `2 Second try.mp3`. Without one, the deck plays the notes itself.
+
+## Starting from a recording alone
+
+The person may paste a recording and have no score. Then you write the first version. The deck only plays and shows it.
+
+1. Make the music folder they named, or one named after the piece, and copy the recording in as `recording` with its own ending. Keep it out of anything you commit or publish, because the recording is usually somebody else's.
+2. Work out the meter, the tempo, where bar 1 starts and the key. Then write down the tune, the bass and the chords, and last the voices in between. Listen to the recording if you can. If you can't hear sound, measure the pitches with a program, and tell the person that is how you did it.
+3. Give the notes to the four players as `1 Draft.musicxml`, bar for bar with the recording. Name each section with a rehearsal mark and write the chord symbols in.
+4. Write timing.csv by hand from the beats you found. `find_timing.py` can do it instead, but it drifts where chords are held for long. If numpy is missing, install it in a virtual environment with `python3 -m venv venv` and `venv/bin/pip install numpy`, and run the script with `venv/bin/python`.
+5. Run `--check` as below, open the deck, and tell them which bars you are least sure of and which voices you couldn't make out. They listen for those, play the notes on the deck's piano and press Quote.
+
+This is a whole file with a pickup and one bar. The other three players are written like the first, in the same bars, without the tempo, the rehearsal mark and the chords. The viola's clef is `<sign>C</sign><line>3</line>` and the cello's is `<sign>F</sign><line>4</line>`.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list>
+    <score-part id="P1"><part-name>Violin I</part-name></score-part>
+    <score-part id="P2"><part-name>Violin II</part-name></score-part>
+    <score-part id="P3"><part-name>Viola</part-name></score-part>
+    <score-part id="P4"><part-name>Cello</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="0" implicit="yes">
+      <attributes><divisions>480</divisions><key><fifths>1</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <direction><direction-type><rehearsal>Theme</rehearsal></direction-type></direction>
+      <direction><direction-type><words>Andante</words></direction-type><sound tempo="80"/></direction>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>480</duration><type>quarter</type></note>
+    </measure>
+    <measure number="1">
+      <harmony><root><root-step>G</root-step></root><kind>major</kind></harmony>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>1440</duration><type>half</type><dot/></note>
+    </measure>
+  </part>
+  <!-- P2, P3 and P4 -->
+</score-partwise>
+```
+
+A pickup is a bar with fewer beats in it, and so is a last bar the recording cuts off. The deck counts the pickup as bar 1, and its first note is on beat 1. `tempo` is quarter notes a minute, whatever the meter. A new key, meter or clef goes in an `<attributes>` at the start of its bar. In a chord, `<root-alter>1</root-alter>` after the root's step is a sharp and -1 a flat. Common kinds are `minor`, `dominant`, `major-seventh`, `minor-seventh`, `diminished` and `suspended-fourth`, and `<bass><bass-step>B</bass-step></bass>` after the kind names another bass note.
 
 ## For an agent
 
