@@ -1,6 +1,6 @@
 # Score desk
 
-Plays a recording and a string quartet made from it, in step, over the quartet's score. Switch between the two at any bar, then quote the place to an agent and say which notes to change.
+Plays a recording and a string quartet made from it, in step, over the quartet's score. Switch between the two at any bar, quote the place to an agent and say what you want there. The agent writes the music, so the page has no tools for it. Its piano is for finding the note to ask for.
 
 ```
 python3 score_desk.py FOLDER
