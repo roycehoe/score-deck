@@ -15,7 +15,9 @@ It needs Python 3.9 or later and ffmpeg. [docs/folder.md](docs/folder.md) says w
 - `t3/` shows the same page inside a T3 Code thread. The desk runs without it.
 - `tests/` runs with `node tests/music.mjs && node --test --test-concurrency=4 tests/*.test.mjs`. It needs Node 22 and the headless browser that `npx playwright install chromium` fetches.
 
-## Other people's work in here
+## Licence
+
+MIT, in [LICENSE](LICENSE). What other people made keeps its own licence:
 
 - The string sounds are from MuseScore_General, under the MIT licence in `sounds/LICENSE.md`.
 - The score is engraved by abcjs, under the MIT licence in `page/vendor/abcjs-LICENSE.md`.
