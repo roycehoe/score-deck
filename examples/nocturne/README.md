@@ -10,5 +10,3 @@ The third movement of Borodin's String Quartet No. 2, to try the desk with.
 curl -L -o examples/nocturne/recording.mp3 "https://archive.org/download/MusopenCollectionAsFlac/Borodin_StringQuartetNo.2inDMajor/AlexanderBorodin-StringQuartetNo.2InDMajor-03-NocturneAndante.mp3"
 python3 score_desk.py examples/nocturne
 ```
-
-The score has 120 grace notes and 30 trills that the desk leaves out.
