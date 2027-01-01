@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, alone, pianoKey, press, size } from "./desk.mjs";
-import { beatsOf, page as html } from "./music.mjs";
+import { Q, beatsOf, page as html } from "./music.mjs";
 
 const beats = beatsOf("study one");
 test("the recording and every version play equally loud, each at one gain that turns nothing up", async () => alone("nocturne two", async p => {
@@ -126,7 +126,7 @@ const playAlong = (p, key, notes) => p.eval(async (key, notes) => {
 }, key, notes);
 test("a tune played along with the music reaches Quote with its beats, and a chord stacked with Hold has a name instead", async () => alone("study one", async p => {
   // Bar 13 has three beats, so the last note is on the second beat of bar 14.
-  const at = await p.eval(() => desk.s.starts[12]), tune = [[62, at], [66, at + 36], [69, at + 60], [74, at + 96]];
+  const at = await p.eval(() => desk.s.starts[12]), tune = [[62, at], [66, at + 1.5 * Q], [69, at + 2.5 * Q], [74, at + 4 * Q]];
   for (const key of ["recording", "first"]) {
     const [line, shown] = await playAlong(p, key, tune), beats = [...line.matchAll(/beat ([\d.]+)/g)].map(m => +m[1]);
     assert.match(line, /^\d:\d\d\.\d, bar 13, (Recording|First): D4 beat [\d.]+, F#4 beat [\d.]+, A4 beat [\d.]+, bar 14: D5 beat [\d.]+\. $/); assert.match(shown, /^Bar 13: D4 beat/);
@@ -140,7 +140,7 @@ test("a tune played along with the music reaches Quote with its beats, and a cho
   await press(p, "#clear");
   // The same key while the music is stopped has no beat.
   await pianoKey(p, 62); assert.ok(!(await p.eval(() => desk.noteLine())).includes("beat")); await press(p, "#clear");
-  await press(p, "#hold"); const [chord] = await playAlong(p, "first", [[50, at], [54, at + 12], [57, at + 24], [61, at + 36]]);
+  await press(p, "#hold"); const [chord] = await playAlong(p, "first", [[50, at], [54, at + Q / 2], [57, at + Q], [61, at + 1.5 * Q]]);
   assert.match(chord, /: D3 F#3 A3 C#4 \(Dmaj7\) $/); assert.equal(await p.eval(() => document.getElementById("chord").textContent), "Dmaj7");
   // Letting the keys go keeps the name.
   await press(p, "#hold"); assert.match(await p.eval(() => desk.noteLine()), /\(Dmaj7\) $/);

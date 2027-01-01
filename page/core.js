@@ -1,8 +1,8 @@
 "use strict";
 // The music behind the desk, with no page in it, so node can test it.
-// Times are whole units, 24 to a quarter note. Bars and beats count from 1.
+// Times are whole units, Q to a quarter note, as in desk/timing.py. Bars and beats count from 1, in the order they are played.
 const Core = (() => {
-const Q = 24;
+const Q = 20160;
 const PLAYERS = ["violin1", "violin2", "viola", "cello"];
 const NAMES = ["Violin I", "Violin II", "Viola", "Cello"];
 const LEVELS = ["pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"];
@@ -13,55 +13,14 @@ const FLATS = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
 const alter = name => name.split("#").length - name.split("b").length;
 const midi = name => (+name.at(-1) + 1) * 12 + PITCH_CLASS[name[0]] + alter(name);
 const step = name => "CDEFGAB".indexOf(name[0]) + 7 * +name.at(-1);
-// Printed note values in units, with the ABC multiplier left to the caller.
-const SHAPES = [96, 72, 48, 42, 36, 24, 18, 12, 9, 6, 3];
-
-/** Split a row into printable values. The rules are the ones the PDF is engraved with. */
-function cuts(row, bar, triplets) {
-  const rest = !row.n.length, out = [];
-  let x = row.x;
-  if (rest && x === 0 && row.z === bar) return [{ x: 0, z: bar, full: true }];
-  while (x < row.z) {
-    const beat = Math.floor(x / Q), triplet = x >= (triplets.get(beat) ?? Infinity);
-    let d;
-    if (triplet) {
-      const end = Math.min((beat + 1) * Q, row.z);
-      d = [16, 12, 8, 6, 4, 2].find(v => x + v <= end && !(v === 16 && x % Q && !(x % Q === 8 && rest)));
-    } else {
-      const end = Math.min(row.z, ...[...triplets.values()].filter(u => u > x));
-      const fits = SHAPES.filter(v => x + v <= end);
-      d = fits.find(v => !(
-        (x % 12 && v > 12 - x % 12 && !(!rest && v === 12 && end === x + 12)) ||
-        (x % Q && v > Q - x % Q && !(v === 24 && x % Q === 12 && x + 24 === end && !rest)) ||
-        (x % Q && v === 18 && x % Q !== 6) ||
-        (rest && (v === 42 || ([36, 18, 9].includes(v) && x % Q === 0 && x + v !== end) || (v === 36 && x % 48) || (v === 48 && x === 24 && bar === 96))) ||
-        (v === 72 && ![0, 24, 48].includes(x))
-      )) ?? fits[0];
-    }
-    if (!d) throw Error(`Bar has a value of ${row.z - x} units at ${x} that can't be printed`);
-    out.push({ x, z: x + d, triplet });
-    x += d;
-  }
-  return out;
-}
-/** A straight eighth can precede a triplet in the second half of a beat. */
-function tripletBeats(rows) {
-  const edges = new Set(rows.flatMap(r => [r.x, r.z])), starts = new Map();
-  for (const x of edges) {
-    if (x % 3 === 0) continue;
-    const beat = Math.floor(x / Q), middle = beat * Q + Q / 2;
-    const start = x > middle && edges.has(middle) ? middle : beat * Q;
-    starts.set(beat, Math.min(starts.get(beat) ?? Infinity, start));
-  }
-  return starts;
-}
+const ordinal = n => n + ([, "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th");
 
 /** Everything about a song that no edit changes. */
 function song(data) {
   const N = data.bars.length, starts = [0];
   for (const bar of data.bars) starts.push(starts.at(-1) + bar);
   const s = {
-    N, bars: data.bars, meters: data.bars.map((n, i) => data.meters?.[i] || `${n / Q}/4`), starts, end: starts[N], keys: data.keys, clefs: data.clefs, clock: data.clock, themes: data.themes || [],
+    N, bars: data.bars, meters: data.bars.map((n, i) => data.meters?.[i] || `${n / Q}/4`), starts, end: starts[N], numbers: data.numbers, barlines: data.barlines, keys: data.keys, clefs: data.clefs, clock: data.clock, themes: data.themes || [],
     seconds(t) { const i = Math.min(Math.floor(t / Q), data.clock.length - 2), f = t / Q - i; return data.clock[i] + (data.clock[i + 1] - data.clock[i]) * f; },
     unit(sec) {
       const c = data.clock;
@@ -71,6 +30,9 @@ function song(data) {
     },
     bar(t) { let lo = 1, hi = N; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (starts[m - 1] <= t + 1e-6) lo = m; else hi = m - 1; } return lo; },
   };
+  // A bar that is played again keeps its number and says which time it is.
+  const before = data.bars.map((_, i) => s.numbers.slice(0, i).filter(number => number === s.numbers[i]).length);
+  s.name = b => s.numbers[b - 1] + (before[b - 1] ? `, ${ordinal(before[b - 1] + 1)} time` : "");
   s.editions = data.editions.map(e => ({ key: e.key, label: e.label, mark: e.mark, chart: e.chart, cells: load(e.rows) }));
   // Spell a piano key the way the score already spells it in that key signature.
   const tally = {};
@@ -86,14 +48,15 @@ function song(data) {
   return s;
 }
 
-/** The rows musicxml.py writes, by player and bar. */
+/** The rows musicxml.py writes, by player and bar. Its EXTRAS say what a row may have. */
 function load(rows) {
   const cells = new Map();
-  for (const [b, x, length, p, pitches = "", hold = 0, art = "", dyn = "", tech = "", slur = "", hair = "", tempo = ""] of rows) {
-    const key = p + ":" + b;
+  for (const [b, x, length, p, pitches, { print, hold = 0, art = "", dyn = "", stress = "", tech = "", slur = "", hair = "", words = "", trill = "", graces = [] }] of rows) {
+    const key = p + ":" + b, z = x + length;
     if (!cells.has(key)) cells.set(key, []);
+    const pieces = print.map(([from, size, tuplet, beamed], i) => ({ x: from, z: print[i + 1]?.[0] ?? z, size, tuplet, beamed: !!beamed }));
     // `hold` alone carries a tie. Whether it joins anything depends on the next note.
-    cells.get(key).push({ id: [p, b, x].join("-"), x, z: x + length, n: pitches ? pitches.split("+") : [], hold: !!hold, art, dyn, tech, slur, hair, tempo });
+    cells.get(key).push({ id: [p, b, x].join("-"), x, z, n: pitches ? pitches.split("+") : [], pieces, hold: !!hold, art: art ? art.split("+") : [], dyn, stress, tech, slur, hair, tempo: words, trill, graces: graces.map(([names, size, slash]) => ({ n: names.split("+"), size, slash: !!slash })) });
   }
   for (const list of cells.values()) list.sort((a, b) => a.x - b.x);
   return cells;
@@ -172,7 +135,7 @@ function loudness(line, pins) {
 const sameMark = (m, n) => m.p === n.p && m.key === n.key && m.kind === n.kind && m.a.t === n.a.t && m.z.t === n.z.t;
 /** Rows of a bar whose notes or marks the earlier edition didn't have. */
 function fresh(old, now, p, b) {
-  const print = r => [r.x, r.z, r.n.join("+"), r.n.length ? r.art + "|" + r.dyn + "|" + r.tech : ""].join(), had = new Set(old.at(p, b).map(print));
+  const print = r => [r.x, r.z, r.n.join("+"), r.n.length ? [r.art.join("+"), r.dyn, r.stress, r.tech, r.trill, ...r.graces.map(grace => grace.n.join("+"))].join("|") : ""].join(), had = new Set(old.at(p, b).map(print));
   return now.at(p, b).filter(r => !had.has(print(r)));
 }
 /** The tempo words of a bar. */
@@ -188,7 +151,7 @@ function sounds(v) {
       for (const n of r.n) {
         let note = held.get(n);
         if (note) note.off = off;
-        else out.push(note = { p, b, on: t, off, key: midi(n), dyn: LEVELS[Math.round(from)], level: from, art: r.art, tech: r.tech });
+        else out.push(note = { p, b, on: t, off, name: n, key: midi(n), dyn: LEVELS[Math.round(from)], level: from, art: r.art, stress: r.stress, tech: r.tech, trill: r.trill, graces: r.graces.map(grace => grace.n) });
         if (from !== to) (note.swell ??= [[note.on, note.level]]).push([t, from], [off, to]);
         if (go.includes(n)) still.set(n, note);
       }
@@ -196,6 +159,67 @@ function sounds(v) {
     }
   });
   return out.sort((a, b) => a.on - b.on);
+}
+
+// How long each quick note of an ornament lasts, in seconds, and how far apart a rolled chord's notes begin.
+const QUICK = .075, GRACE = .09, ROLL = .035;
+/** The note one step up or down the scale from a name, as a key. A sign over a trill changes it. */
+function neighbour(name, signature, by, change) {
+  const place = "CDEFGAB".indexOf(name[0]) + by, letter = "CDEFGAB"[(place + 7) % 7], octave = +name.at(-1) + Math.floor(place / 7);
+  return (octave + 1) * 12 + PITCH_CLASS[letter] + ({ "#": 1, b: -1, "♮": 0 }[change] ?? keyMap(signature)[letter]);
+}
+/** The notes of each short ornament, from the note itself and its neighbours above and below. */
+const ORNAMENTS = {
+  turn: (key, up, down) => [up, key, down, key], "inverted turn": (key, up, down) => [down, key, up, key],
+  mordent: (key, up, down) => [key, down, key], "inverted mordent": (key, up) => [key, up, key],
+};
+/** The keys an ornament turns a note into: each is as quick as it can be, and the last is held. */
+function turnsOf(note, signature, seconds) {
+  const up = neighbour(note.name, signature, 1, note.trill), down = neighbour(note.name, signature, -1), { key, art } = note;
+  // It begins and ends on its own note, so the count is odd.
+  if (art.includes("trill")) return Array.from({ length: Math.max(3, Math.floor(seconds / QUICK - 1) | 1) }, (_, i) => i % 2 ? up : key);
+  const sign = art.find(mark => ORNAMENTS[mark]);
+  return sign ? ORNAMENTS[sign](key, up, down) : [key];
+}
+const levelAt = ({ level, swell }, t) => { const i = swell ? swell.findIndex(([at]) => at >= t) : -1; if (!swell) return level; if (i < 1) return swell.at(i)[1]; const [[a, from], [b, to]] = [swell[i - 1], swell[i]]; return from + (to - from) * (b > a ? (t - a) / (b - a) : 1); };
+/** What the players do with those notes: trills and turns, grace notes just before the beat, rolled chords, and an fp that starts loud. */
+function played(v) {
+  const { s } = v, out = [], chords = new Map(), after = (t, seconds) => s.unit(s.seconds(t) + seconds), halfway = ({ on, off }) => (on + off) / 2;
+  for (const note of sounds(v)) { const key = note.p + ":" + note.on; if (!chords.has(key)) chords.set(key, []); chords.get(key).push({ ...note }); }
+  const last = PLAYERS.map(() => []); // what each player played just before
+  for (const chord of chords.values()) {
+    const [{ p, graces }] = chord;
+    if (graces.length) out.push(...graceNotes(s, chord, last[p].filter(note => note.off >= chord[0].on)));
+    last[p] = [...last[p].filter(note => note.off > chord[0].on), ...chord];
+  }
+  for (const chord of chords.values()) {
+    chord.sort((a, b) => a.key - b.key);
+    chord.forEach((note, i) => {
+      if (note.art.includes("arpeggio")) note.on = Math.min(after(note.on, ROLL * i), halfway(note));
+      if (/^s?fz?p/.test(note.stress) && !note.swell) note.swell = [[note.on, LEVELS.indexOf("f")], [Math.min(after(note.on, .25), halfway(note)), note.level], [note.off, note.level]];
+      // In a chord, the top note has the trill.
+      out.push(...(i === chord.length - 1 ? turned(s, note) : [note]));
+    });
+  }
+  return out.sort((a, b) => a.on - b.on);
+}
+/** A chord's grace notes. The notes before it end early to let them in, or the chord waits when there are none. */
+function graceNotes(s, chord, before) {
+  const [main] = chord, { on, graces } = main, length = GRACE * graces.length, shift = (t, seconds) => s.unit(Math.max(0, s.seconds(t) + seconds));
+  const room = Math.max(0, ...before.map(note => (note.on + note.off) / 2)), waits = on - Math.max(room, shift(on, -length)) < 1;
+  const from = waits ? on : Math.max(room, shift(on, -length)), to = waits ? Math.min(shift(on, length), (on + main.off) / 2) : on, at = i => from + (to - from) * i / graces.length;
+  for (const note of before) note.off = Math.min(note.off, from);
+  for (const note of chord) note.on = to;
+  return graces.flatMap((names, i) => names.map(name => ({ ...main, name, key: midi(name), on: at(i), off: at(i + 1), art: [], stress: "", swell: undefined })));
+}
+/** A note with its trill or turn played out. */
+function turned(s, note) {
+  const start = s.seconds(note.on), length = s.seconds(note.off) - start, keys = turnsOf(note, s.keys[note.b - 1], length), quick = Math.min(QUICK, length / keys.length), at = i => i ? s.unit(start + i * quick) : note.on;
+  if (keys.length === 1) return [note];
+  return keys.map((key, i) => {
+    const on = at(i), last = i === keys.length - 1;
+    return { ...note, key, on, off: last ? note.off : at(i + 1), level: levelAt(note, on), swell: last ? note.swell?.filter(([t]) => t >= on) : undefined, art: i ? [] : note.art, stress: i ? "" : note.stress };
+  });
 }
 
 // Drawing. One ABC string per system.
@@ -210,15 +234,26 @@ function keyMap(sign) {
 }
 const letterABC = n => { const o = +n.at(-1); return o > 4 ? n[0].toLowerCase() + "'".repeat(o - 5) : n[0] + ",".repeat(4 - o); };
 const HAIR = { cresc: ["!crescendo(!", "!crescendo)!"], dim: ["!diminuendo(!", "!diminuendo)!"] };
-const MARK = { accent: "!accent!", tenuto: "!tenuto!" };
+// The signs on a note, as abcjs calls them. A staccato dot is written another way, and a bend in words.
+const MARK = {
+  accent: "!accent!", tenuto: "!tenuto!", wedge: "!wedge!", marcato: "!marcato!", fermata: "!fermata!", breath: "!breath!", arpeggio: "!arpeggio!", trill: "!trill!", turn: "!turn!", "inverted turn": "!turn!",
+  mordent: "!lowermordent!", "inverted mordent": "!uppermordent!", "up bow": "!upbow!", "down bow": "!downbow!", open: "!open!", thumb: "!thumb!", snap: "!snap!", plus: "!+!", segno: "!segno!", coda: "!coda!",
+};
+/** What can stand over a whole bar's rest, as the tube calls it. The page draws these itself, as it does the rest. */
+const SIGN_OVER_REST = { fermata: "scripts.ufermata", segno: "scripts.segno", coda: "scripts.coda" };
+const HIDDEN = "-"; // the number of a tuplet that shows none
+/** What stands between a played bar and the next. At the end of a line only the first counts. */
+function barType(now, next, last) {
+  return now.backward && next?.forward ? "bar_dbl_repeat" : now.backward ? "bar_right_repeat" : next?.forward ? "bar_left_repeat" : last || now.style === "final" ? "bar_thin_thick" : now.style === "double" ? "bar_thin_thin" : "bar_thin";
+}
 
 function abc(v, first, last, separation) {
-  const s = v.s, drawn = [[], [], [], []], marks = [];
+  const s = v.s, drawn = [[], [], [], []], marks = [], opening = !!(s.barlines[first - 1].forward || s.barlines[first - 1].ending);
   const lines = PLAYERS.map((_, p) => {
-    let bow = v.tech(p, first, 0), text = "";
-    // What each row's first piece opens and closes. A mark cut by the end of a line runs to the edge.
+    let bow = v.tech(p, first, 0), text = opening ? "|: " : "";
+    // What each row's first piece opens and closes. A hairpin that ends where this line begins was all on the one before. A mark cut by the end of a line runs to the edge.
     const line = v.line(p).filter(at => at.b >= first && at.b <= last), pins = new Map(), opens = new Map(), closes = new Map(), add = (map, at, word) => map.set(at.r.id, (map.get(at.r.id) || "") + word);
-    for (const mark of [...v.spans(p, "slur"), ...v.spans(p, "hair")].filter(m => m.a.b <= last && m.z.b >= first)) {
+    for (const mark of [...v.spans(p, "slur"), ...v.spans(p, "hair").filter(m => m.a.b >= first || m.z.t > s.starts[first - 1])].filter(m => m.a.b <= last && m.z.b >= first)) {
       const starts = mark.a.b >= first, ends = mark.z.b <= last, a = starts ? mark.a : line[0], z = ends ? mark.z : line.at(-1);
       if (mark.key === "hair") {
         // abcjs can't hang a hairpin on the blank that stands for a whole-bar rest. With nothing else there, the page draws it.
@@ -236,16 +271,20 @@ function abc(v, first, last, separation) {
       if (ends) add(closes, z, ")");
     }
     for (let b = first; b <= last; b++) {
-      const rows = v.at(p, b), bar = s.bars[b - 1], triplets = tripletBeats(rows), base = keyMap(s.keys[b - 1]), now = {};
-      const pieces = rows.flatMap((r, i) => { const list = cuts(r, bar, triplets); return list.map((c, k) => ({ ...c, r, i, start: !k, stop: k === list.length - 1 })); });
+      const rows = v.at(p, b), bar = s.bars[b - 1], base = keyMap(s.keys[b - 1]), now = {};
+      const pieces = rows.flatMap((r, i) => r.pieces.map((c, k) => ({ ...c, r, i, full: !r.n.length && r.z - r.x === bar, start: !k, stop: k === r.pieces.length - 1 })));
+      const spell = (n, tied) => {
+        const spot = n[0] + n.at(-1), a = alter(n), known = now[spot] ?? base[n[0]];
+        // A note tied over the barline keeps its accidental without printing it again.
+        if (a === known || tied) return letterABC(n);
+        now[spot] = a; return SIGN[a] + letterABC(n);
+      };
       if (b > first && s.meters[b - 1] !== s.meters[b - 2]) text += `[M:${s.meters[b - 1]}] `;
       pieces.forEach((c, k) => {
-        const { r } = c, at = { p, b, i: c.i, r }, beat = Math.floor(c.x / Q);
+        const { r, size } = c, at = { p, b, i: c.i, r };
         let ties = null;
-        if (c.triplet && c.x === triplets.get(beat)) text += `(3:2:${pieces.filter(q => q.triplet && Math.floor(q.x / Q) === beat).length}`;
-        const size = (c.z - c.x) * (c.triplet ? 1.5 : 1);
         if (c.start && r.tempo) text += `"^${r.tempo.replace(/"/g, "")}"`;
-        if (c.start) text += pins.get(r.id) || "";
+        if (c.start) text += (pins.get(r.id) || "") + (c.full ? [] : r.art).map(sign => MARK[sign] || "").join("") + (r.trill ? `"^${r.trill}"` : "") + (r.graces.length ? `{${r.graces[0].slash ? "/" : ""}${r.graces.map(grace => spell(grace.n.at(-1))).join("")}}` : "");
         // abcjs sizes a whole-bar rest by the meter at the start of the line, which knocks
         // the barlines out after a change. A blank of the right length holds the place and
         // the page draws the rest.
@@ -255,9 +294,9 @@ function abc(v, first, last, separation) {
             const plain = r.tech === "tremolo" ? bow : r.tech;
             if (plain !== bow) text += `"^${{ arco: "arco", pizzicato: "pizz.", "damped pizzicato": "pizz. damped" }[plain]}"`;
             bow = plain;
-            if (r.art === "bend down") text += '"^bend down"';
-            if (r.dyn) text += `!${r.dyn}!`;
-            text += r.art.split("+").map(a => MARK[a] || "").join("");
+            if (r.art.includes("bend down")) text += '"^bend down"';
+            // abcjs knows few of the marks such as fp, so one it does know holds the place and the page writes the right letters.
+            if (r.dyn || r.stress) text += r.stress ? "!sfz!" : `!${r.dyn}!`;
           }
           if (r.tech === "tremolo") text += "!///!";
           if (r.tech === "damped pizzicato") text += "!style=x!";
@@ -265,42 +304,52 @@ function abc(v, first, last, separation) {
           // abcjs joins ties in chords to the wrong notes, so the page draws those.
           const chord = r.n.length > 1 ? r.n : c.stop && tied.length && v.next(at).r.n.length > 1 ? v.next(at).r.n : null;
           if (chord) ties = tied.map(name => ({ name, up: name === chord.at(-1) }));
-          const heads = r.n.map(n => {
-            const spot = n[0] + n.at(-1), a = alter(n), known = now[spot] ?? base[n[0]];
-            let mark = "";
-            // A note tied over the barline keeps its accidental without printing it again.
-            if (a !== known && !(c.x === 0 && came.includes(n) && b > first)) { mark = SIGN[a]; now[spot] = a; }
-            return mark + letterABC(n) + (tied.includes(n) && !chord ? "-" : "");
-          });
+          const heads = r.n.map(n => spell(n, c.x === 0 && came.includes(n) && b > first) + (tied.includes(n) && !chord ? "-" : ""));
           // The dot goes right before the note. In front of a slur's bracket it would mean a dotted slur.
           if (c.start) text += (opens.get(r.id) || "") + (r.art.includes("staccato") ? "." : "");
           text += heads.length > 1 ? "[" + heads.join("") + "]" + size : heads[0].replace(/-$/, "") + size + (heads[0].endsWith("-") ? "-" : "");
           if (c.start) text += closes.get(r.id) || "";
         }
-        drawn[p].push({ b, id: r.id, x: c.x, z: c.z, rest: !r.n.length, full: !!c.full, start: c.start, stop: c.stop, ties });
-        const next = pieces[k + 1], beamed = next && r.n.length && next.r.n.length && size < 24 && (next.z - next.x) * (next.triplet ? 1.5 : 1) < 24 && Math.floor(next.x / Q) === beat;
-        if (!beamed) text += " ";
+        drawn[p].push({ b, id: r.id, x: c.x, z: c.z, rest: !r.n.length, full: !!c.full, start: c.start, stop: c.stop, ties, signs: c.full ? r.art.filter(sign => SIGN_OVER_REST[sign]) : [], tuplet: c.tuplet, says: c.start ? [r.dyn, r.stress].filter(Boolean).join(" ") : "", inverted: r.art.includes("inverted turn") });
+        if (!c.beamed) text += " ";
       });
-      text += b === s.N ? "|]" : "| ";
+      text += "| ";
     }
     return `[V:${p + 1}] ${text}`;
   });
-  const head = ["X:1", "%%score [1 2 3 4]", "%%stretchlast 1", ...(separation ? [`%%sysstaffsep ${separation}`] : []), "L:1/96", `M:${s.meters[first - 1]}`, "K:" + KEYS[s.keys[first - 1]]];
+  const head = ["X:1", "%%score [1 2 3 4]", "%%stretchlast 1", ...(separation ? [`%%sysstaffsep ${separation}`] : []), "L:1/256", `M:${s.meters[first - 1]}`, "K:" + KEYS[s.keys[first - 1]]];
   PLAYERS.forEach((_, p) => head.push(`V:${p + 1} clef=${s.clefs[p][first - 1]} name="${NAMES[p]}"`));
-  return { text: [...head, ...lines].join("\n") + "\n", drawn, marks };
+  /** What ABC has no words for, set on the tune abcjs has read: groups of any size, and how each bar ends. */
+  const finish = tune => tune.lines[0].staff.forEach(({ voices: [voice] }, p) => {
+    const notes = voice.filter(e => e.el_type === "note"), bars = voice.filter(e => e.el_type === "bar");
+    drawn[p].forEach(({ tuplet }, i) => {
+      if (!tuplet) return;
+      const [count, time, pieces, label] = tuplet;
+      Object.assign(notes[i], { startTriplet: label || HIDDEN, tripletMultiplier: time / count, tripletR: pieces }); notes[i + pieces - 1].endTriplet = true;
+    });
+    for (let b = opening ? first - 1 : first; b <= last; b++) {
+      const end = bars[b - first + opening], now = s.barlines[b - 1], next = b < last ? s.barlines[b] : undefined;
+      end.type = b < first ? (next.forward ? "bar_left_repeat" : "bar_thin") : barType(now, next, b === s.N);
+      if (p) continue;
+      if (next?.ending) end.startEnding = next.ending;
+      if (b >= first && now.closes) end.endEnding = true;
+    }
+  });
+  return { text: [...head, ...lines].join("\n") + "\n", drawn, marks, opening, finish };
 }
 
-/** Which bars share a line. Set once from the first edition, so changing versions never moves the page. */
-function systems(v, width) {
-  const s = v.s, out = [];
-  const need = b => {
-    const cols = [...new Set(PLAYERS.flatMap((_, p) => { const rows = v.at(p, b), t = tripletBeats(rows); return rows.flatMap(r => cuts(r, s.bars[b - 1], t).map(c => c.x)); }))].sort((x, y) => x - y);
-    return 16 + cols.reduce((sum, x, i) => { const gap = (cols[i + 1] ?? s.bars[b - 1]) - x; return sum + (gap >= 24 ? 36 : gap >= 12 ? 27 : gap >= 6 ? 21 : 18); }, 0) + (b > 1 && s.meters[b - 1] !== s.meters[b - 2] ? 24 : 0);
+/** Which bars share a line. Every version is counted, so the busiest has room and changing versions never moves the page. */
+function systems(views, width) {
+  const { s } = views[0], out = [];
+  const need = (v, b) => {
+    const rows = PLAYERS.flatMap((_, p) => v.at(p, b)), cols = [...new Set(rows.flatMap(r => r.pieces.map(c => c.x)))].sort((x, y) => x - y);
+    const graces = cols.map(x => Math.max(0, ...rows.filter(r => r.x === x).map(r => r.graces.length))).reduce((a, n) => a + n, 0);
+    return 16 + 10 * graces + cols.reduce((sum, x, i) => { const gap = (cols[i + 1] ?? s.bars[b - 1]) - x; return sum + (gap >= Q ? 36 : gap >= Q / 2 ? 27 : gap >= Q / 4 ? 21 : gap >= Q / 8 ? 18 : 20); }, 0) + (b > 1 && s.meters[b - 1] !== s.meters[b - 2] ? 24 : 0);
   };
   const turns = b => s.keys[b - 1] !== s.keys[b - 2] || s.clefs.some(c => c[b - 1] !== c[b - 2]);
   let room = 0;
   for (let b = 1; b <= s.N; b++) {
-    const size = need(b), line = out.at(-1);
+    const size = Math.max(...views.map(v => need(v, b))), line = out.at(-1);
     if (!line || turns(b) || size > room || b - line[0] >= 4) { out.push([b, b]); room = width - 168 - 9 * Math.abs(s.keys[b - 1]) - size; }
     else { line[1] = b; room -= size; }
   }
@@ -434,6 +483,6 @@ function harmony(sounds, starts) {
 
 const clock = t => { const d = Math.round(t * 10); return Math.floor(d / 600) + ":" + String(Math.floor(d / 10) % 60).padStart(2, "0") + "." + d % 10; };
 
-return { Q, PLAYERS, NAMES, LEVELS, midi, step, cuts, tripletBeats, song, view, fresh, tempo, sameMark, REGISTERS, stretch, sounds, registerFilter, chord, CHORD_NOTES, chordTones, harmony, abc, systems, clock };
+return { Q, PLAYERS, NAMES, LEVELS, midi, step, HIDDEN, SIGN_OVER_REST, song, view, fresh, tempo, sameMark, REGISTERS, stretch, sounds, played, registerFilter, chord, CHORD_NOTES, chordTones, harmony, abc, systems, clock };
 })();
 if (typeof module !== "undefined") module.exports = Core;

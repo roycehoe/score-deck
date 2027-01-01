@@ -7,11 +7,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const ROOT = join(here, ".."), BUILT = join(ROOT, "built/tests"), Q = 24;
+export const ROOT = join(here, ".."), BUILT = join(ROOT, "built/tests"), Q = 20160;
 const NOCTURNE = join(ROOT, "examples/nocturne/1 Score.musicxml");
 
 // ---------------------------------------------------------------- writing MusicXML
-const TYPES = { 96: "whole", 48: "half", 24: "quarter", 12: "eighth", 6: "16th", 3: "32nd" };
+const PER_QUARTER = 24, DIVISIONS = Q / PER_QUARTER; // how the notes below are counted, and how finely the files are
+const TYPES = { 96: "whole", 48: "half", 24: "quarter", 12: "eighth", 6: "16th", 3: "32nd", 1.5: "64th" };
 const typeOf = length => TYPES[length] || TYPES[length / 1.5] || TYPES[length * 1.5];
 const pitch = name => { const [, step, accidental, octave] = name.match(/^([A-G])([#b]*)(-?\d)$/), alter = accidental.length * (accidental[0] === "b" ? -1 : 1); return `<pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ""}<octave>${octave}</octave></pitch>`; };
 const LOUD = /^(p+|f+|m[pf]|fp|sf|sfz|fz)$/, direction = inner => `<direction><direction-type>${inner}</direction-type></direction>`;
@@ -19,31 +20,33 @@ const LOUD = /^(p+|f+|m[pf]|fp|sf|sfz|fz)$/, direction = inner => `<direction><d
  * A note as `PITCHES:LENGTH,MARK,...`, with lengths in units of 24 to a quarter note and `r` for a rest. The marks are a
  * loudness, staccato, accent, tenuto, ( and ) for a slur, < > and ! for a hairpin, ~ for a tie, trem, x, pizz, arco, and
  * words in double quotes. trem1 and trem2 are one and two strokes, and a whole tag such as `<slur .../>` goes in as it is.
+ * `PITCHES:grace` and `PITCHES:slash` are grace notes, and a length such as `6*5:4` is one of five in the time of four.
  */
 function note(text, tied) {
-  const [, names, length, rest] = text.match(/^([^:]+):(\d+)(.*)$/), marks = rest.match(/"[^"]*"|<[a-z][^>]*>|[^,]+/g) || [], has = mark => marks.includes(mark);
-  const pitches = names === "r" ? [] : names.split("+");
+  const [, names, length, rest] = text.match(/^([^:]+):(grace|slash|[\d.]+(?:\*\d+:\d+)?)(.*)$/), marks = rest.match(/"[^"]*"|<[a-z][^,]*|[^,]+/g) || [], has = mark => marks.includes(mark);
+  const pitches = names === "r" ? [] : names.split("+"), [shown, ratio] = length.split("*"), [many, time] = ratio ? ratio.split(":").map(Number) : [1, 1], grace = /^[gs]/.test(length);
   const ahead = marks.flatMap(mark => LOUD.test(mark) ? direction(`<dynamics><${mark}/></dynamics>`) : mark === "<" ? direction('<wedge type="crescendo"/>') : mark === ">" ? direction('<wedge type="diminuendo"/>') : mark === "!" ? direction('<wedge type="stop"/>')
     : mark === "pizz" || mark === "arco" ? direction(`<words>${mark}.</words>`) : mark[0] === '"' ? direction(`<words>${mark.slice(1, -1)}</words>`) : []).join("");
   const arts = ["staccato", "accent", "tenuto"].filter(has).map(mark => `<${mark}/>`).join(""), raw = marks.filter(mark => /^<[a-z]/.test(mark)).join("");
   const notations = (has(")") ? '<slur type="stop" number="1"/>' : "") + (has("(") ? '<slur type="start" number="1"/>' : "") + (arts && `<articulations>${arts}</articulations>`) + ["trem1", "trem2", "trem"].map((mark, i) => has(mark) ? `<ornaments><tremolo type="single">${i + 1}</tremolo></ornaments>` : "").join("") + raw;
-  const one = (name, i) => `<note>${i ? "<chord/>" : ""}${name ? pitch(name) : "<rest/>"}<duration>${length}</duration>${tied.has(name) ? '<tie type="stop"/>' : ""}${has("~") ? '<tie type="start"/>' : ""}<type>${typeOf(+length)}</type>${has("x") ? "<notehead>x</notehead>" : ""}${i || !notations ? "" : `<notations>${notations}</notations>`}</note>`;
+  const type = grace ? "16th" : typeOf(+shown), dotted = !grace && TYPES[+shown / 1.5] && !TYPES[+shown], duration = grace ? "" : `<duration>${Math.round(+shown * DIVISIONS * time / many)}</duration>`;
+  const one = (name, i) => `<note>${grace ? `<grace${length === "slash" ? ' slash="yes"' : ""}/>` : ""}${i ? "<chord/>" : ""}${name ? pitch(name) : "<rest/>"}${duration}${tied.has(name) ? '<tie type="stop"/>' : ""}${has("~") ? '<tie type="start"/>' : ""}<type>${type}</type>${dotted ? "<dot/>" : ""}${ratio ? `<time-modification><actual-notes>${many}</actual-notes><normal-notes>${time}</normal-notes></time-modification>` : ""}${has("x") ? "<notehead>x</notehead>" : ""}${i || !notations ? "" : `<notations>${notations}</notations>`}</note>`;
   const out = ahead + (pitches.length ? pitches : [null]).map(one).join("");
-  tied.clear(); if (has("~")) for (const name of pitches) tied.add(name);
+  if (!grace) { tied.clear(); if (has("~")) for (const name of pitches) tied.add(name); }
   return out;
 }
 const CLEF = [["G", 2], ["G", 2], ["C", 3], ["F", 4]];
-/** A score from bars of `{ meter, key, mark, tempo, chords, parts: [four players, each a line of notes] }`. What a bar leaves out stays as it was, and a player left out rests. */
+/** A score from bars of `{ meter, key, mark, tempo, chords, parts: [four players, each a line of notes] }`. What a bar leaves out stays as it was, and a player left out rests. `start` and `end` go into it as they are, for every player. */
 export function musicxml(bars, { title = "Study", players = 4 } = {}) {
   const parts = Array.from({ length: players }, (_, p) => {
     const tied = new Set(); let meter = "4/4";
     return `<part id="P${p + 1}">` + bars.map((bar, b) => {
-      meter = bar.meter || meter; const [count, kind] = meter.split("/").map(Number), full = count * 4 * Q / kind;
+      meter = bar.meter || meter; const [count, kind] = meter.split("/").map(Number), full = count * 4 * PER_QUARTER / kind;
       const attributes = (b ? "" : `<divisions>${Q}</divisions>`) + (bar.key === undefined && b ? "" : `<key><fifths>${bar.key || 0}</fifths></key>`) + (bar.meter || !b ? `<time><beats>${count}</beats><beat-type>${kind}</beat-type></time>` : "") + (b ? "" : `<clef><sign>${CLEF[p % 4][0]}</sign><line>${CLEF[p % 4][1]}</line></clef>`);
-      const head = p ? "" : (bar.mark || "").split("|").map(name => name && direction(`<rehearsal>${name}</rehearsal>`)).join("") + (bar.tempo ? `<sound tempo="${bar.tempo}"/>` : "")
-        + (bar.chords || []).map(([x, step, kind, bass]) => `<harmony><root><root-step>${step[0]}</root-step>${step[1] ? `<root-alter>${step[1] === "#" ? 1 : -1}</root-alter>` : ""}</root><kind>${kind}</kind>${bass ? `<bass><bass-step>${bass}</bass-step></bass>` : ""}<offset>${x}</offset></harmony>`).join("");
+      const head = (bar.start || "") + (p ? "" : (bar.mark || "").split("|").map(name => name && direction(`<rehearsal>${name}</rehearsal>`)).join("") + (bar.tempo ? `<sound tempo="${bar.tempo}"/>` : "")
+        + (bar.chords || []).map(([x, step, kind, bass]) => `<harmony><root><root-step>${step[0]}</root-step>${step[1] ? `<root-alter>${step[1] === "#" ? 1 : -1}</root-alter>` : ""}</root><kind>${kind}</kind>${bass ? `<bass><bass-step>${bass}</bass-step></bass>` : ""}<offset>${x * DIVISIONS}</offset></harmony>`).join(""));
       const line = bar.parts?.[p] || `r:${full}`;
-      return `<measure number="${b + 1}">${attributes ? `<attributes>${attributes}</attributes>` : ""}${head}${line.startsWith("<") ? line : line.match(/(?:"[^"]*"|<[a-z][^>]*>|\S)+/g).map(text => note(text, tied)).join("")}</measure>`;
+      return `<measure number="${b + 1}">${attributes ? `<attributes>${attributes}</attributes>` : ""}${head}${line.startsWith("<") ? line : line.match(/(?:"[^"]*"|<[a-z][^>]*>|\S)+/g).map(text => note(text, tied)).join("")}${bar.end || ""}</measure>`;
     }).join("") + "</part>";
   }).join("");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="4.0"><work><work-title>${title}</work-title></work><part-list>${Array.from({ length: players }, (_, p) => `<score-part id="P${p + 1}"><part-name>Player ${p + 1}</part-name></score-part>`).join("")}</part-list>${parts}</score-partwise>\n`;
@@ -93,9 +96,23 @@ export function study(second = false) {
   return musicxml(bars);
 }
 
+const run = (names, length, marks = "") => names.split(" ").map(name => `${name}:${length}${marks}`).join(" "), ornament = tag => `,<ornaments><${tag}/></ornaments>`;
+export const REPEAT = { start: '<barline location="left"><repeat direction="forward"/></barline>', end: '<barline location="right"><repeat direction="backward"/></barline>', first: '<barline location="left"><ending number="1" type="start"/></barline>', firstEnd: '<barline location="right"><ending number="1" type="stop"/><repeat direction="backward"/></barline>', second: '<barline location="left"><ending number="2" type="start"/></barline>', secondEnd: '<barline location="right"><ending number="2" type="stop"/></barline>' };
+/** A short piece with the rest of the signs: 64ths, groups of five to seven, grace notes, ornaments, a repeat with two endings and marks such as sf. */
+export const signs = () => musicxml([
+  { meter: "4/4", key: 2, mark: "Signs", tempo: 72, start: REPEAT.start, parts: [
+    "D5:24,mf " + run("E5 F#5 G5 A5 B5", "6*5:4") + " " + run("A5 G5 F#5 E5 D5 C#5", "6*6:4") + " " + run("D5 E5 F#5 G5 A5 B5 C#6", "3*7:8"),
+    "F#4:48,mf A4:48", run("D4 A3 D4 A3 D4 A3 D4 A3", 12, ",staccato"), "D3:48,mf A2:48"] },
+  { parts: [run("D6 C#6 B5 A5 G5 F#5 E5 D5 C#5 D5 E5 F#5 G5 A5 B5 C#6", 1.5) + " D6:24" + ornament("trill-mark") + " A5:grace B5:grace A5:48,sf,<fermata/>", "G4:slash F#4:24 E4:slash D4:24 A4:48", "A4:96" + ornament('tremolo type="single"').replace("/>", ">3</tremolo>"), "D3:48 D3:24,pizz A2:24"] },
+  { start: REPEAT.first, end: REPEAT.firstEnd, parts: ["G5:24" + ornament("turn") + " F#5:24" + ornament("inverted-mordent") + " E5:24" + ornament("mordent") + " C#5:24,<technical><up-bow/></technical>", "B4:48,fp A4:48", "G3+D4+B4:48,<arpeggiate/> E4:48", "E2:48,arco A2:48"] },
+  { start: REPEAT.second, end: REPEAT.secondEnd, parts: ["D5:96,f" + ornament("trill-mark"), "F#4:96,f", "A3+F#4:96,f", "D2+A2:96,f"] },
+  { mark: "Close", parts: ["D5:36,p,( E5:12 F#5:12 G5:12 A5:24,)", run("F#4 A4 F#4 A4 F#4 A4 F#4 A4 F#4 A4 F#4 A4", "12*3:2"), "D4:96,p", "D3:96,p"] },
+  { parts: ["D5:96,pp,<fermata/>", "F#4:96,pp", "A3:96,pp", "D3:96,pp"] },
+], { title: "Signs" });
+
 // ---------------------------------------------------------------- recordings
-/** What musicxml.py reads in a score. */
-export const scoreOf = path => JSON.parse(execFileSync("python3", ["-B", "-c", "import json,sys;sys.path.insert(0,'desk');import musicxml\ntry: print(json.dumps(musicxml.read(sys.argv[1])))\nexcept musicxml.Unreadable as e: print(json.dumps(dict(error=str(e))))", path], { cwd: ROOT, encoding: "utf8", maxBuffer: 1e8 }));
+/** What musicxml.py reads in a score, with its repeats taken or left out. */
+export const scoreOf = (path, repeats = true) => JSON.parse(execFileSync("python3", ["-B", "-c", "import json,sys;sys.path.insert(0,'desk');import musicxml,repeats\ntry: s=musicxml.read(sys.argv[1]); print(json.dumps(s.played(repeats.order(s.signs,repeats.choices(s.signs) if sys.argv[2]=='true' else []))))\nexcept musicxml.Unreadable as e: print(json.dumps(dict(error=str(e))))", path, repeats], { cwd: ROOT, encoding: "utf8", maxBuffer: 1e8 }));
 /** The seconds of every quarter note, at a tempo that bends and never repeats exactly. */
 export function bending(end, pace) { const clock = [.6]; for (let i = 0; i < Math.ceil(end / Q); i++) clock.push(clock.at(-1) + pace * (1 + .12 * Math.sin(i / 7) + .05 * Math.sin(i / 2.3))); return clock; }
 const KEYS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -127,17 +144,22 @@ const FOLDERS = {
   "nocturne two": () => [{ "1 Score.musicxml": nocturne(), "2 Second try.musicxml": secondTry(nocturne()) }, .5],
   study: () => [{ "1 First.musicxml": study(), "2 Second.musicxml": study(true) }, .6],
   "study one": () => [{ "1 First.musicxml": study() }, .6],
+  signs: () => [{ "1 Score.musicxml": signs() }, .8],
+  "repeat taken": () => [{ "1 Score.musicxml": returning() }, .6],
+  "repeat left out": () => [{ "1 Score.musicxml": returning() }, .6, false],
   // Ten sorts before 2 as text.
   "study ten": () => [{ "1 First.musicxml": study(), "2 Second.musicxml": study(true), "10 Notes 10.musicxml": study(true) }, .6],
 };
+/** The study with its first eight bars to be repeated. */
+const returning = () => study().replaceAll(/(<measure number="1">.*?)(<\/measure>)/g, `$1${REPEAT.start}$2`).replaceAll(/(<measure number="8">.*?)(<\/measure>)/g, `$1${REPEAT.end}$2`);
 /** A folder of music, made the first time it is asked for. */
 export function folder(name) {
-  const dir = join(BUILT, "music", name), stamp = join(dir, ".made"), now = execFileSync("shasum", [fileURLToPath(import.meta.url), NOCTURNE, join(ROOT, "desk/musicxml.py")], { encoding: "utf8" });
+  const dir = join(BUILT, "music", name), stamp = join(dir, ".made"), now = execFileSync("shasum", [fileURLToPath(import.meta.url), NOCTURNE, ...["musicxml", "printed", "repeats"].map(name => join(ROOT, `desk/${name}.py`))], { encoding: "utf8" });
   if (existsSync(stamp) && readFileSync(stamp, "utf8") === now) return dir;
-  const [files, pace] = FOLDERS[name](), making = dir + "." + process.pid; rmSync(making, { recursive: true, force: true }); mkdirSync(making, { recursive: true });
+  const [files, pace, repeats] = FOLDERS[name](), making = dir + "." + process.pid; rmSync(making, { recursive: true, force: true }); mkdirSync(making, { recursive: true });
   for (const [file, text] of Object.entries(files)) writeFileSync(join(making, file), text);
-  const score = scoreOf(join(making, Object.keys(files)[0])), end = score.bars.reduce((a, b) => a + b, 0), clock = bending(end, pace); let start = 0;
-  writeFileSync(join(making, "timing.csv"), "bar,beat,seconds\n" + score.bars.map((length, b) => { const rows = []; for (let x = Math.ceil(start / Q) * Q; x < start + length; x += Q) rows.push(`${b + 1},${(x - start) / Q + 1},${clock[x / Q].toFixed(4)}\n`); start += length; return rows.join(""); }).join(""));
+  const score = scoreOf(join(making, Object.keys(files)[0]), repeats), end = score.bars.reduce((a, b) => a + b, 0), clock = bending(end, pace); let start = 0;
+  writeFileSync(join(making, "timing.csv"), "bar,beat,seconds\n" + score.bars.map((length, b) => { const rows = []; for (let x = Math.ceil(start / Q) * Q; x < start + length; x += Q) rows.push(`${score.numbers[b]},${(x - start) / Q + 1},${clock[x / Q].toFixed(4)}\n`); start += length; return rows.join(""); }).join(""));
   writeFileSync(join(making, "recording.wav"), recorded(score, clock)); writeFileSync(join(making, ".made"), now);
   rmSync(dir, { recursive: true, force: true }); renameSync(making, dir);
   return dir;

@@ -7,6 +7,8 @@ const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const mix = (a, b, f) => a + (b - a) * f;
 const time = t => Math.floor(t / 60) + ":" + String(Math.floor(t) % 60).padStart(2, "0");
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+/** In the score's time, too short to hear or to see. */
+const NEAR = Q / 2400;
 const say = text => { $("status").textContent = text; writeScreen(); };
 
 // ---------------------------------------------------------------- versions
@@ -16,7 +18,7 @@ const top = editions.at(-1), versions = [{ key: "recording", label: "Recording" 
 let key = top.key, shown = top, pos = 0, playing = false, looping = false, lo = 1, hi = 1, loopStart = 0, rate = 1, alone = null;
 /** The edition one step earlier, which the red notes compare against. */
 const before = edition => editions[editions.indexOf(edition) - 1];
-const barAt = u => s.bar(Math.min(u, s.end - 0.01));
+const barAt = u => s.bar(Math.min(u, s.end - NEAR));
 const from = b => s.starts[b - 1];
 
 // ---------------------------------------------------------------- sound
@@ -79,13 +81,13 @@ function wake() {
 }
 /** How a note is played: its sample, how long it is held and how loud it is at any second of it. */
 function touch(note, length, skip = 0) {
-  const plucked = note.tech.endsWith("pizzicato"), damped = note.tech === "damped pizzicato", accent = note.art.includes("accent"), short = note.art.includes("staccato");
+  const plucked = note.tech.endsWith("pizzicato"), damped = note.tech === "damped pizzicato", accent = note.stress || ["accent", "marcato"].some(sign => note.art.includes(sign)), short = ["staccato", "wedge"].some(sign => note.art.includes(sign));
   const list = data.samples[plucked ? "pizz" : note.tech === "tremolo" ? "trem" : SECTION[note.p]];
   const m = list.reduce((a, b) => Math.abs(b.root - note.key) < Math.abs(a.root - note.key) ? b : a);
   // Where a hairpin has taken the note, as [seconds from now, gain]. A note without one has a single level.
   const swell = (note.swell || []).map(([t, level]) => [(s.seconds(t) - s.seconds(note.on)) / (note.rate || 1) - skip, gain(level)]);
   const loud = sec => { const i = swell.findIndex(([t]) => t >= sec); return !swell.length ? gain(note.level ?? LEVELS.indexOf(note.dyn)) : i < 1 ? swell.at(i)[1] : mix(swell[i - 1][1], swell[i][1], (sec - swell[i - 1][0]) / (swell[i][0] - swell[i - 1][0] || 1)); };
-  const push = (accent ? 1.25 : note.art === "tenuto" ? 1.08 : 1) * (plucked ? 1.5 : 1);
+  const push = (accent ? 1.25 : note.art.join() === "tenuto" ? 1.08 : 1) * (plucked ? 1.5 : 1);
   const held = plucked ? (damped ? .065 : Math.min(Math.max(length, .5), 1)) : short ? length * .55 : length, rise = plucked ? .003 : accent || length < .22 ? .018 : skip ? .03 : .05;
   return { m, plucked, damped, short, push, held, rise, swell, loud };
 }
@@ -100,7 +102,7 @@ function voice(context, bus, note, when, length, skip = 0) {
   const amp = new GainNode(context, { gain: 0 });
   const fall = damped ? .03 : plucked ? .25 : short ? .07 : .11, end = when + Math.max(held, rise + .01);
   if (m.loop) { src.loop = true; src.loopStart = m.loop; src.loopEnd = m.buffer.duration; }
-  if (note.art === "bend down") { src.detune.setValueAtTime(45, when); src.detune.linearRampToValueAtTime(0, end); }
+  if (note.art.includes("bend down")) { src.detune.setValueAtTime(45, when); src.detune.linearRampToValueAtTime(0, end); }
   const lasts = end - when, turns = swell.length ? [...swell.map(([t]) => t).filter(t => t > rise && t < lasts), lasts] : [];
   amp.gain.setValueAtTime(0, when); amp.gain.linearRampToValueAtTime(loud(rise) * push, when + rise);
   if (turns.length) tone.frequency.setValueAtTime(bright(loud(rise)), when + rise);
@@ -120,7 +122,7 @@ const heardNow = () => ac.currentTime - (ac.outputLatency || ac.baseLatency || 0
  */
 function loudness(v) {
   const steps = new Float64Array(Math.ceil(s.seconds(s.end) * 10));
-  for (const n of Core.sounds(v)) {
+  for (const n of Core.played(v)) {
     const on = s.seconds(n.on), { m, plucked, damped, push, held, rise, loud } = touch(n, s.seconds(n.off) - on), fast = 2 ** ((n.key - m.root) / 12);
     if (plucked) { steps[Math.floor(on * 10)] += 10 * m.power[damped ? 0 : 1] * (loud(0) * push) ** 2; continue; }
     // The sample swells over its first second, and the note itself fades in, so a run of short notes is much softer than a held one.
@@ -146,7 +148,7 @@ const band = {
   live: [], timer: 0, on: false, out: null, buses: null,
   play(sec, rate, at = wake().currentTime + .06) {
     band.stop();
-    const list = Core.sounds(shown.view).map(n => ({ ...n, a: s.seconds(n.on), z: s.seconds(n.off), rate }));
+    const list = Core.played(shown.view).map(n => ({ ...n, a: s.seconds(n.on), z: s.seconds(n.off), rate }));
     const out = new GainNode(ac, { gain: key === top.key ? topFromNotes : trim(key) }); out.connect(programme);
     Object.assign(band, { on: true, list, next: 0, sec, rate, at, out, buses: wire(ac, out) });
     band.buses.forEach((bus, p) => { bus.gain.value = alone === null || alone === p ? 1 : 0; });
@@ -255,8 +257,8 @@ function show(on) { playing = on; $("play").setAttribute("aria-pressed", String(
 function pause() { sync(); show(false); halt(); draw(); }
 function start() {
   halt(); say("");
-  if (pos >= s.end - .5) pos = 0;
-  if (looping && (pos < from(lo) - .01 || pos >= s.starts[hi] - .01)) pos = from(lo);
+  if (pos >= s.end - Q / 48) pos = 0;
+  if (looping && (pos < from(lo) - NEAR || pos >= s.starts[hi] - NEAR)) pos = from(lo);
   show(true); startedAt = s.seconds(pos); tone.start();
   if (taped()) {
     const now = ++ticket;
@@ -268,8 +270,8 @@ function start() {
 }
 /** Go to a place. A place outside the loop turns the loop off. */
 function jump(u) {
-  pos = clamp(u, 0, s.end - 1);
-  if (looping && (pos < from(lo) - .01 || pos >= s.starts[hi])) endLoop();
+  pos = clamp(u, 0, s.end - Q / 24);
+  if (looping && (pos < from(lo) - NEAR || pos >= s.starts[hi])) endLoop();
   if (playing) start(); else draw();
 }
 function choose(k) {
@@ -303,12 +305,12 @@ const NEXT = "\n";
 function tellState() {
   const old = before(shown);
   const tune = timed().filter(note => note.heard === listeningTo()), doing = [
-    looping && (lo === hi ? `Looping bar ${lo}` : `Looping bars ${lo} to ${hi}`),
+    looping && (lo === hi ? `Looping bar ${s.name(lo)}` : `Looping bars ${s.name(lo)} to ${s.name(hi)}`),
     registers.length && `${DOING[mode]} sound ${Core.stretch(registers)}`,
     alone !== null && (taped() ? `Recording can't solo ${NAMES[alone]}` : `${NAMES[alone]} alone`),
   ].filter(Boolean);
-  $("against").textContent = loopStart ? `Loop from ${loopStart}. A-B at last bar`
-    : tune.length ? `Bar ${barAt(tune[0].at)}: ${inBeats(tune)}`
+  $("against").textContent = loopStart ? `Loop from ${s.name(loopStart)}. A-B at last bar`
+    : tune.length ? `Bar ${s.name(barAt(tune[0].at))}: ${inBeats(tune)}`
     : doing.length ? doing.join(NEXT)
     : [data.guessed && "Bar times are a guess", old && `Red notes changed from ${old.label}`].filter(Boolean).join(NEXT);
   writeScreen();
@@ -317,14 +319,14 @@ function tellState() {
 // ---------------------------------------------------------------- themes
 // Each place where a named theme takes over from a different one, in the score's labels and for the keys alike. Themes
 // that start together share a place, and one that repeats straight away counts once.
-const TOGETHER = 5, themes = [];
+const TOGETHER = Q / 5, themes = [];
 for (const [at, name] of s.themes) {
   const last = themes.at(-1);
   if (last && at - last.at <= TOGETHER) last.names.add(name); else themes.push({ at, names: new Set([name]) });
 }
 for (const theme of themes) theme.name = [...theme.names].sort().join(", ");
 for (let i = themes.length - 1; i > 0; i--) if (themes[i].name === themes[i - 1].name) themes.splice(i, 1);
-const themeAt = u => themes.findLast(theme => theme.at <= u + .01), themeAfter = u => themes.find(theme => theme.at > u + .01);
+const themeAt = u => themes.findLast(theme => theme.at <= u + NEAR), themeAfter = u => themes.find(theme => theme.at > u + NEAR);
 const RESTART = 2; // seconds
 /** Like the skip-back key on a CD player: the start of this theme, or the one before when this one has only just begun. */
 function lastTheme() {
@@ -342,24 +344,26 @@ const SVG = (tag, at) => { const e = document.createElementNS("http://www.w3.org
 
 /** Engrave one line of bars and learn where everything landed. `separation` is the least space between staffs and `drop` moves them all down. */
 function engrave(v, [first, last], host, w, { separation = 0, drop = 0 } = {}) {
-  const { text, drawn, marks } = Core.abc(v, first, last, separation);
-  const tune = ABCJS.renderAbc(host, text, { add_classes: true, staffwidth: w - 8, paddingleft: 4, paddingright: 4, paddingtop: 6 + drop, paddingbottom: 6 })[0];
+  const { text, drawn, marks, opening, finish } = Core.abc(v, first, last, separation);
+  const tune = ABCJS.renderAbc(host, text, { add_classes: true, staffwidth: w - 8, paddingleft: 4, paddingright: 4, paddingtop: 6 + drop, paddingbottom: 6, afterParsing: finish })[0];
   const group = tune.lines[0].staffGroup, svg = host.querySelector("svg"), g = { first, last, w, staffs: group.staffs.map(t => t.absoluteY), notes: [], marks: [], knots: {}, edges: {} };
   if (first > 1 && s.meters[first - 1] === s.meters[first - 2]) svg.classList.add("hush");
   group.voices.forEach((part, p) => {
     const heads = part.children.filter(c => c.type === "note" || c.type === "rest"), bars = part.children.filter(c => c.type === "bar");
-    if (heads.length !== drawn[p].length || bars.length !== last - first + 1) throw Error(`Bars ${first} to ${last}, ${NAMES[p]}: ${heads.length} symbols drawn for ${drawn[p].length} written`);
+    if (heads.length !== drawn[p].length || bars.length !== last - first + 1 + opening) throw Error(`Bars ${first} to ${last}, ${NAMES[p]}: ${heads.length} symbols drawn for ${drawn[p].length} written`);
     heads.forEach((c, i) => {
       const d = drawn[p][i];
       g.notes.push({ ...d, p, left: c.x, nodes: c.elemset, size: c.duration });
       if (!d.full) ((g.knots[d.b] ??= {})[d.x] ??= []).push(c.x);
     });
+    const opened = opening && bars.shift();
     if (bars.some((c, i) => p && Math.abs(c.x - g.edges[first + i]) > 1)) throw Error(`Bars ${first} to ${last}: the barlines don't line up`);
     if (!p) bars.forEach((c, i) => { g.edges[first + i] = c.x; });
+    if (opened) g.opened = opened.x + opened.w;
   });
   const extras = group.voices[0].children.filter(c => c.type.startsWith("staff-extra")).map(c => c.x + c.w);
   const open = Math.min(...group.voices.flatMap(part => part.children.find(c => c.type === "note" || c.type === "rest") || []).map(c => c.x));
-  g.left = { [first]: Math.min(open, Math.max(...extras.filter(x => x < open + 1), 0) + 12) - 8 };
+  g.left = { [first]: Math.min(open, Math.max(...extras.filter(x => x < open + 1), g.opened ?? 0) + 12) - 8 };
   for (let b = first; b <= last; b++) {
     if (b > first) g.left[b] = g.edges[b - 1];
     const at = g.knots[b] || {}, list = Object.entries(at).map(([x, xs]) => [+x, Math.min(...xs) + 5]).sort((m, n) => m[0] - n[0]);
@@ -371,12 +375,16 @@ function engrave(v, [first, last], host, w, { separation = 0, drop = 0 } = {}) {
   g.y = (p, name) => g.staffs[p] - (Core.step(name) - 28 + CLEF[s.clefs[p][first - 1]]) * STEP;
   for (const n of g.notes) if (n.full) {
     const rest = SVG("rect", { "data-p": n.p, x: (g.left[n.b] + g.edges[n.b]) / 2 - 5.5, y: g.staffs[n.p] - 8 * STEP, width: 11, height: 4 });
-    svg.append(rest); n.nodes = [rest];
+    n.nodes = [rest, ...n.signs.map(sign => SVG("path", { "data-p": n.p, "data-name": Core.SIGN_OVER_REST[sign], d: `M${(g.left[n.b] + g.edges[n.b]) / 2} ${g.staffs[n.p] - 10 * STEP}v.01` }))];
+    svg.append(...n.nodes);
   }
   // Find each slur, hairpin and tempo word in the drawing, to colour the changed ones.
   group.voices.forEach((part, p) => {
     const glyphs = part.otherchildren.filter(c => c.elemset?.length), box = c => c.elemset[0].getBBox();
-    const row = g.notes.filter(n => n.p === p), slurs = glyphs.filter(c => c.type === "TieElem"), pins = glyphs.filter(c => c.type === "CrescendoElem"), letters = glyphs.filter(c => c.type === "DynamicDecoration").map(box);
+    const row = g.notes.filter(n => n.p === p);
+    for (const n of row) if (n.inverted) n.nodes[0].dataset.inverted = "";
+    for (const { anchor, elemset } of part.otherchildren.filter(c => c.type === "DynamicDecoration")) { const { says } = row.find(n => n.nodes === anchor.elemset) ?? {}; if (/[szr]|fp/.test(says)) elemset[0].dataset.says = says; }
+    const slurs = glyphs.filter(c => c.type === "TieElem"), pins = glyphs.filter(c => c.type === "CrescendoElem"), letters = glyphs.filter(c => c.type === "DynamicDecoration").map(box);
     // abcjs draws a slur between two notes on one line of the staff as a tie, so a slur is known by its two notes.
     const on = at => at.b >= first && at.b <= last ? row.find(n => n.id === at.r.id && n.start).nodes[0] : null, end = anchor => anchor?.parent.elemset[0] || null;
     const all = marks.filter(m => m.p === p && m.key === "hair"), wanted = all.filter(m => !m.bare);
@@ -439,8 +447,8 @@ function renderLine() {
   $("under").replaceChildren();
   $("bars").replaceChildren(); $("names").replaceChildren();
   for (let b = line[0]; b <= line[1]; b++) {
-    const button = el("button", { id: "b" + b, textContent: b, onclick: () => jump(from(b)) });
-    button.setAttribute("aria-label", "Bar " + b);
+    const button = el("button", { id: "b" + b, textContent: s.numbers[b - 1], onclick: () => jump(from(b)) });
+    button.setAttribute("aria-label", "Bar " + s.name(b));
     button.style.left = left[b] + "px"; button.style.width = edges[b] - left[b] + "px";
     $("bars").append(button);
   }
@@ -455,7 +463,7 @@ function renderLine() {
   // A tie that comes over from the line before.
   for (let p = 0; p < 4; p++) { const r = v.at(p, line[0])[0]; for (const n of v.into({ p, b: line[0], i: 0, r })) { const x = geo.notes.find(q => q.p === p).left, y = geo.y(p, n) + 6; $("under").append(SVG("path", { "data-p": p, d: `M${x - 12} ${y}Q${x - 6.5} ${y + 5} ${x - 1} ${y}`, fill: "none", stroke: "currentColor", "stroke-width": 1.1 })); } }
   renderChords();
-  picture = Tube.picture({ svg: $("staff").querySelector("svg"), under: $("under"), staffs: geo.staffs, zoom: scale(), down: $("stave").getBoundingClientRect().top - $("dots").getBoundingClientRect().top });
+  picture = Tube.picture({ svg: $("staff").querySelector("svg"), under: $("under"), staffs: geo.staffs, zoom: scale(), down: $("stave").getBoundingClientRect().top - $("dots").getBoundingClientRect().top, HIDDEN: Core.HIDDEN });
   activeBar = 0; activeTick = activeChord = ""; showAlone();
 }
 // ---------------------------------------------------------------- the score's tube
@@ -492,7 +500,7 @@ const workedOut = edition => Core.harmony(Core.sounds(edition.view).filter(note 
   return { at, name: root === undefined ? "" : letter(root) + name + (bass === root ? "" : "/" + letter(bass)) };
 });
 const chordsOf = edition => edition.chords ??= edition.chart?.map(([at, name]) => ({ at, name })) ?? workedOut(edition);
-const chordAt = u => chordsOf(shown).findLast(chord => chord.at <= u + .01);
+const chordAt = u => chordsOf(shown).findLast(chord => chord.at <= u + NEAR);
 /** Each chord sits over the beat it starts on. One still going from the line before is there too, but fainter. */
 function renderChords() {
   const start = from(line[0]), here = chordsOf(shown).filter(({ at }) => at > start && at < s.starts[line[1]]), carried = chordAt(start);
@@ -544,7 +552,7 @@ const scale = () => $("paper").getBoundingClientRect().width / width;
 function layout() {
   const w = Math.floor($("paper").clientWidth);
   if (!w || w === width) return;
-  width = w; lines = Core.systems(editions[0].view, w); frame = measureFrame(); line = null;
+  width = w; lines = Core.systems(editions.map(edition => edition.view), w); frame = measureFrame(); line = null;
 }
 function showTheme() {
   const theme = themeAt(pos);
@@ -552,10 +560,10 @@ function showTheme() {
   $("nextTheme").disabled = !themeAfter(pos); $("lastTheme").disabled = !theme;
 }
 function draw() {
-  const u = Math.min(pos, s.end - .01), b = barAt(u), sec = s.seconds(pos);
+  const u = Math.min(pos, s.end - NEAR), b = barAt(u), sec = s.seconds(pos);
   $("prev").disabled = b === 1; $("next").disabled = b === s.N;
   showTheme();
-  $("barNumber").textContent = b; $("clock").textContent = time(sec); $("seek").value = sec;
+  $("barNumber").textContent = s.numbers[b - 1]; $("clock").textContent = time(sec); $("seek").value = sec;
   layout();
   const want = lines?.find(([a, z]) => a <= b && z >= b);
   if (!want) return;
@@ -583,8 +591,8 @@ function draw() {
 function animate() {
   if (playing && (!taped() || !tape.seeking)) {
     sync();
-    if (looping && pos >= s.starts[hi] - .05) { pos = from(lo); start(); }
-    else if (pos >= s.end - .05 || (taped() && tape.ended)) { show(false); band.rest(); halt(); pos = s.end; draw(); }
+    if (looping && pos >= s.starts[hi] - 5 * NEAR) { pos = from(lo); start(); }
+    else if (pos >= s.end - 5 * NEAR || (taped() && tape.ended)) { show(false); band.rest(); halt(); pos = s.end; draw(); }
     else draw();
   }
   if (stale || performance.now() < fading) { stale = false; paintScore(); }
@@ -619,7 +627,7 @@ function press(midi) {
   wake();
   const p = chair(midi);
   release(midi);
-  ringing.set(midi, voice(ac, keyBuses[p], { p, key: midi, dyn: "mf", art: "", tech: "arco" }, ac.currentTime + .005, 60));
+  ringing.set(midi, voice(ac, keyBuses[p], { p, key: midi, dyn: "mf", art: [], tech: "arco" }, ac.currentTime + .005, 60));
   lit(midi, true);
   const held = isHeld();
   sync(); say("");
@@ -709,7 +717,7 @@ function timed() {
 /** Those notes with their beats, to a tenth of a beat as they were played. A new bar is named as it comes. */
 const inBeats = tune => tune.map((note, i) => {
   const bar = barAt(note.at), beat = +((note.at - from(bar)) / Q + 1).toFixed(1);
-  return `${i && bar !== barAt(tune[i - 1].at) ? `bar ${bar}: ` : ""}${spelled(note)} beat ${beat}`;
+  return `${i && bar !== barAt(tune[i - 1].at) ? `bar ${s.name(bar)}: ` : ""}${spelled(note)} beat ${beat}`;
 }).join(", ");
 function readout() {
   const notes = played.map(spelled).join(" "), chord = chordName();
@@ -745,13 +753,13 @@ let quoted = false;
     something else has a line of its own before that, so it isn't put down to this version. Every line after the first starts on a new one. */
 function noteLine() {
   sync();
-  const tune = timed(), current = listeningTo(), chord = chordName(), loop = looping && lo < hi ? ` in loop ${lo} to ${hi}` : "";
+  const tune = timed(), current = listeningTo(), chord = chordName(), loop = looping && lo < hi ? ` in loop ${s.name(lo)} to ${s.name(hi)}` : "";
   const others = played.filter(note => note.at === undefined).map(spelled).join(" ") + (chord && ` (${chord})`);
   const earlier = [...new Set(tune.map(note => note.heard))].filter(heard => heard !== current);
   const lines = [...earlier, current].map(heard => {
     const part = tune.filter(note => note.heard === heard), at = part.length ? part[0].at : pos;
     const notes = [heard === current && others, inBeats(part)].filter(Boolean).join(", ");
-    return `${Core.clock(s.seconds(at))}, bar ${barAt(at)}${loop}, ${heard}: ` + (notes && notes + (part.length ? ". " : " "));
+    return `${Core.clock(s.seconds(at))}, bar ${s.name(barAt(at))}${loop}, ${heard}: ` + (notes && notes + (part.length ? ". " : " "));
   });
   return (quoted ? "\n" : "") + lines.join("\n");
 }
@@ -869,7 +877,7 @@ if (window.parent !== window) {
 /** How the desk is set, and a way to set it so again when the page is loaded afresh. The version isn't kept, so a new one is heard first. */
 const settings = () => ({ pos, rate, mode, registers, loop: looping && [lo, hi], light: $("light").ariaPressed === "true", metronome: metronome.on });
 function restore(kept) {
-  pos = clamp(kept.pos, 0, s.end - 1); setSpeed(kept.rate); tune(kept.mode, kept.registers);
+  pos = clamp(kept.pos, 0, s.end - Q / 24); setSpeed(kept.rate); tune(kept.mode, kept.registers);
   if (kept.loop && kept.loop[1] <= s.N) { [lo, hi] = kept.loop; looping = true; showLoop(); }
   if (kept.light) $("light").click();
   if (kept.metronome) pressMetronome();

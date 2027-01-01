@@ -14,6 +14,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import musicxml
+import repeats
 import timing
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -117,7 +118,7 @@ def score_of(path):
         found = musicxml.read(path)
     except musicxml.Unreadable as error:
         raise Refused(f"{path.name} can't be shown. {error}") from None
-    for at, name in found["chords"]:
+    for _, _, name in (chord for part in found.parts for chord in part.chords):
         if not CHORD.fullmatch(name):
             raise Refused(f"{path.name} has a chord the desk can't name: {name}.")
     return found
@@ -128,32 +129,50 @@ def chart(chords):
     return sorted(map(list, {0: "N.C.", **dict(chords)}.items())) if chords else None
 
 
+def order_of(score, folder, seconds):
+    """The bars in the order the recording plays them, and the rows of its timing when it has one."""
+    if folder.timing:
+        rows = timing.timed(folder.timing, score.bars)
+        return repeats.order(score.signs, repeats.taken_by(score.signs, timing.visits(rows))), rows
+    # Without the timing, the recording's own length says whether it takes the repeats.
+    everything, straight = (repeats.order(score.signs, taken) for taken in (repeats.choices(score.signs), ()))
+    if everything == straight:
+        return straight, None
+    return min(everything, straight, key=lambda order: abs(tempo_guess(score.played(order))[-1][1] - seconds)), None
+
+
+def tempo_guess(played):
+    return timing.from_tempos(played["tempos"], sum(played["bars"]))
+
+
 def read(folder):
     """What the page is told about a folder, and what somebody opening it should know."""
-    scores, notices = [(path, score_of(path)) for path in folder.versions], []
+    scores, notices, seconds = [(path, score_of(path)) for path in folder.versions], [], duration(folder.recording)
     newest = scores[-1][1]
-    kept = []
-    for path, score in scores:
-        if score["bars"] != newest["bars"]:
-            notices.append(f"{label(path.stem)} is left out, because its bars don't match the newest version's.")
-            continue
-        kept.append((path, score))
-        if score["left_out"]:
-            notices.append(f"{label(path.stem)}: not shown as written: " + ", ".join(f"{count} × {sign}" for sign, count in sorted(score["left_out"].items())) + ".")
-    bars, end, seconds = newest["bars"], sum(newest["bars"]), duration(folder.recording)
-    starts = [sum(bars[:b]) for b in range(len(bars))]
     try:
-        if folder.timing:
-            clock = timing.clock(timing.places(folder.timing, starts, bars), end, seconds)
+        order, rows = order_of(newest, folder, seconds)
+        kept = []
+        for path, score in scores:
+            if score.bars != newest.bars:
+                notices.append(f"{label(path.stem)} is left out, because its bars don't match the newest version's.")
+                continue
+            played = score.played(order)
+            kept.append((path, played))
+            if played["left_out"]:
+                notices.append(f"{label(path.stem)}: not shown as written: " + ", ".join(f"{count} × {sign}" for sign, count in sorted(played["left_out"].items())) + ".")
+        newest = kept[-1][1]
+        bars, end = newest["bars"], sum(newest["bars"])
+        if rows:
+            clock = timing.clock(timing.places(folder.timing, rows, order, scores[-1][1].bars), end, seconds)
         else:
-            guess = timing.from_tempos(newest["tempos"], end)
+            guess = tempo_guess(newest)
             # The guess may be longer or shorter than the recording, so it is stretched to fit.
             clock = timing.clock([(at, t * seconds / guess[-1][1]) for at, t in guess], end, seconds)
             notices.append(f"There is no {TIMING}, so where each bar falls in the recording is a guess from the score's tempo marks.")
     except timing.Untimed as error:
         raise Refused(str(error)) from None
     data = dict(
-        song=slug(folder.path.name), title=newest["title"] or folder.path.name, bars=bars, meters=newest["meters"], keys=newest["keys"], clefs=newest["clefs"],
+        song=slug(folder.path.name), title=newest["title"] or folder.path.name, bars=bars, numbers=newest["numbers"], barlines=newest["barlines"], meters=newest["meters"], keys=newest["keys"], clefs=newest["clefs"],
         clock=[round(t, 5) for t in clock], guessed=not folder.timing, loudness=loudness(folder.recording),
         themes=newest["marks"], samples=json.loads((SOUNDS / "strings.json").read_text()),
         editions=[dict(key=slug(label(path.stem)), label=label(path.stem), rows=score["rows"], chart=chart(score["chords"])) for path, score in kept],

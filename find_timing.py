@@ -4,8 +4,9 @@
     python3 find_timing.py FOLDER
 
 It lines up the pitches heard in the recording with the pitches in the newest version, by dynamic time warping. That
-works when the version follows the recording bar for bar. A bar the version adds or leaves out will throw it off. It
-needs numpy. Listen with the metronome on afterwards, and correct a row in timing.csv where the clicks drift.
+works when the version follows the recording bar for bar. A bar the version adds or leaves out will throw it off. Where
+the score has repeats, it tries each one taken and left out, and keeps what fits better. It needs numpy. Listen with
+the metronome on afterwards, and correct a row in timing.csv where the clicks drift.
 """
 
 import argparse
@@ -19,11 +20,13 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent / "desk"))
 import build  # noqa: E402
 import musicxml  # noqa: E402
+import repeats  # noqa: E402
 import timing  # noqa: E402
 
 RATE, FPS, WINDOW = 11025, 20, 4096
 LOW, HIGH = 36, 96  # the keys compared, C2 to C7
 WIDEST = 0.2  # how far the match may stray from a steady tempo, as a share of the piece
+COARSE = 4  # frames taken together when only the overall fit matters
 QUIET = 0.02  # of the loudest frame. Anything under it counts as silence
 
 
@@ -76,7 +79,7 @@ def written(score, seconds_of, length):
     keys = np.zeros((int(length * FPS) + 1, HIGH - LOW), dtype=np.float32)
     starts = np.cumsum([0, *score["bars"]])
     for row in score["rows"]:
-        bar, x, size, _, pitches = (row + [""])[:5]
+        bar, x, size, _, pitches, _ = row
         a, z = (int(round(seconds_of(starts[bar - 1] + x + d) * FPS)) for d in (0, size))
         for name in pitches.split("+") if pitches else []:
             for above, strength in ((0, 1), (12, 0.5), (19, 0.3)):
@@ -87,7 +90,7 @@ def written(score, seconds_of, length):
 
 
 def warp(a, b, wander):
-    """The cheapest way through both, as pairs of frames. Each is (what sounds, what begins)."""
+    """The cheapest way through both, as pairs of frames and what it costs. Each is (what sounds, what begins)."""
     n, m = len(a[0]), len(b[0])
     half = int(max(n, m) * wander)
     silent_a, silent_b = ~a[0].any(1), ~b[0].any(1)
@@ -118,11 +121,12 @@ def warp(a, b, wander):
         along = np.minimum.accumulate(np.where(np.isfinite(best), best - steps, np.inf)) + steps
         came[i][along < best - 1e-4] = 2
         cost = np.where(ok, np.minimum(best, along), np.inf).astype(np.float32)
+    total = float(cost[m - 1 - offsets[n - 1]])
     i, j, path = n - 1, m - 1, []
     while True:
         path.append((i, j))
         if i == 0 and j == 0:
-            return path[::-1]
+            return path[::-1], total
         step = came[i][j - offsets[i]] if i else 2
         i, j = (i - 1, j - 1) if step == 0 else (i - 1, j) if step == 1 else (i, j - 1)
 
@@ -131,19 +135,19 @@ def struck(score):
     """Where in each bar somebody begins a note, and which pitch classes they are. A note tied over from before doesn't count."""
     found, held = {}, {}
     for row in score["rows"]:
-        bar, x, _, player, pitches, tied = (row + ["", 0])[:6]
+        bar, x, _, player, pitches, more = row
         names = pitches.split("+") if pitches else []
         for name in names:
             if name not in held.get(player, ()):
                 found.setdefault((bar, x), set()).add(musicxml.height(name) % 12)
-        held[player] = names if tied else []
+        held[player] = names if more.get("hold") else []
     return found
 
 
 def steady(found, starts):
     """Leave out a beat that would make the tempo jump to more than twice or under half of what it is around it, and then jump back."""
     while len(found) > 4:
-        at = np.array([starts[bar - 1] + (beat - 1) * build.timing.Q for bar, beat, _ in found], dtype=float)
+        at = np.array([starts[bar - 1] + (beat - 1) * timing.Q for bar, beat, _ in found], dtype=float)
         pace = np.log2(np.diff([t for *_, t in found]) / np.diff(at))
         around = np.array([np.median(pace[max(0, i - 6) : i + 7]) for i in range(len(pace))])
         off = np.abs(pace - around)
@@ -156,24 +160,50 @@ def steady(found, starts):
     return found
 
 
+def tempo_map(score, length):
+    """The score at its own tempo marks, stretched to the recording, as units and seconds."""
+    places, times = map(np.array, zip(*timing.from_tempos(score["tempos"], sum(score["bars"]))))
+    return places, times * length / times[-1]
+
+
+def coarse(frames):
+    sounding, rise = (part[: len(part) // COARSE * COARSE].reshape(-1, COARSE, 12) for part in frames)
+    return normal(sounding.mean(1)), rise.sum(1)
+
+
+def as_recorded(score, sound, length):
+    """The score with its bars in the order the recording plays them."""
+    options = repeats.choices(score.signs)
+    rough = coarse(sound) if options else None
+
+    def tried(taken):
+        played = score.played(repeats.order(score.signs, taken))
+        places, times = tempo_map(played, length)
+        return warp(coarse(written(played, lambda u: np.interp(u, places, times), length)), rough, WIDEST)[1], taken
+
+    best = min(tried(options), tried([])) if options else (0, [])
+    for option in options if len(options) > 1 else []:
+        best = min(best, tried(sorted({*best[1]} ^ {option})))
+    return score.played(repeats.order(score.signs, best[1]))
+
+
 def find(folder):
-    score = musicxml.read(folder.versions[-1])
-    bars, end = score["bars"], sum(score["bars"])
-    starts, notes = [sum(bars[:b]) for b in range(len(bars))], struck(score)
-    places, times = map(np.array, zip(*timing.from_tempos(score["tempos"], end)))
     sound = heard(folder.recording)
     length = len(sound[0]) / FPS
-    times = times * length / times[-1]
+    score = as_recorded(musicxml.read(folder.versions[-1]), sound, length)
+    bars, end = score["bars"], sum(score["bars"])
+    starts, notes = [sum(bars[:b]) for b in range(len(bars))], struck(score)
+    places, times = tempo_map(score, length)
     # The second time round, the score already goes at about the recording's pace, so the match is finer.
     for wander in (WIDEST, WIDEST / 4):
         found = match(score, sound, notes, starts, places, times, length, wander)
         rough = timing.clock([(starts[bar - 1] + (beat - 1) * timing.Q, t) for bar, beat, t in found], end, max(length, found[-1][2] + 0.1))
         places, times = np.minimum(np.arange(len(rough)) * timing.Q, end), np.array(rough) * length / rough[-1]
-    return found
+    return [(score["numbers"][bar - 1], beat, at) for bar, beat, at in found]
 
 
 def match(score, sound, notes, starts, places, times, length, wander):
-    path = np.array(warp(written(score, lambda u: np.interp(u, places, times), length), sound, wander))
+    path = np.array(warp(written(score, lambda u: np.interp(u, places, times), length), sound, wander)[0])
     # A place in the score may match a run of frames. Its start is where the sound of it begins.
     rows, first = np.unique(path[:, 0], return_index=True)
     frames, found, reach = path[first, 1], [], round(0.2 * FPS)

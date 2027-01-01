@@ -2,20 +2,22 @@
 
 `timing.csv` has the columns bar, beat and seconds, with a row for each place somebody has timed. The beat can be
 left out and is then 1. Beats are quarter notes, whatever the meter. Places between two rows are spread evenly.
+A bar that the recording plays twice has rows for each time, in the order they are heard.
 """
 
 import csv
 import math
 
-Q = 24
+# Units in a quarter note. 64th notes, triplets and groups of five and seven all start on a whole one.
+Q = 20160
 
 
 class Untimed(ValueError):
     """The timing can't be used, for the reason given."""
 
 
-def places(path, starts, lengths):
-    """Every timed place as (units from the start, seconds), in order."""
+def timed(path, lengths):
+    """Every row of the file as (line, bar, units into the bar, seconds)."""
     with path.open(newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     if not rows or not {"bar", "seconds"} <= set(rows[0]):
@@ -26,14 +28,38 @@ def places(path, starts, lengths):
             bar, beat, seconds = int(row["bar"]), float(row.get("beat") or 1), float(row["seconds"])
         except (TypeError, ValueError):
             raise Untimed(f"Line {line} of {path.name} isn't a bar, a beat and a number of seconds.") from None
-        if not 1 <= bar <= len(starts) or not 0 <= (beat - 1) * Q < lengths[bar - 1]:
+        if not 1 <= bar <= len(lengths) or not 0 <= round((beat - 1) * Q) < lengths[bar - 1]:
             raise Untimed(f"Line {line} of {path.name} is at bar {bar}, beat {beat:g}, which the score doesn't have.")
-        place = (starts[bar - 1] + (beat - 1) * Q, seconds)
-        if found and (place[0] <= found[-1][0] or seconds <= found[-1][1]):
-            raise Untimed(f"Line {line} of {path.name} doesn't come after the line before it.")
-        found.append(place)
+        found.append((line, bar, round((beat - 1) * Q), seconds))
     if len(found) < 2:
         raise Untimed(f"{path.name} needs at least two places.")
+    return found
+
+
+def visits(rows):
+    """The bars the rows go through, one after another and counted from 0. A bar comes twice in a row when its beats start over."""
+    out, before = [], None
+    for _, bar, into, _ in rows:
+        if before is None or bar != before[0] or into <= before[1]:
+            out.append(bar - 1)
+        before = (bar, into)
+    return out
+
+
+def places(path, rows, order, lengths):
+    """Every timed place as (units from the start, seconds), with the bars in the order they are played."""
+    starts = [0]
+    for b in order:
+        starts.append(starts[-1] + lengths[b])
+    found, i, before = [], 0, None
+    for line, bar, into, seconds in rows:
+        if before is not None and (bar != before[0] or into <= before[1]):
+            i += 1
+        i = next((n for n in range(i, len(order)) if order[n] == bar - 1), None)
+        if i is None or (found and seconds <= found[-1][1]):
+            raise Untimed(f"Line {line} of {path.name} doesn't come after the line before it." + (" The score has no repeat that goes back there." if i is None else ""))
+        found.append((starts[i] + into, seconds))
+        before = (bar, into)
     return found
 
 

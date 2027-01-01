@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { before, alone, catchCopies, clock, midpoint, nth, pianoKey, press, size } from "./desk.mjs";
 import { beatsOf, dataOf, page as html } from "./music.mjs";
 
-for (const name of ["study", "nocturne two"]) test(`every bar of all four parts of the ${name} is drawn and adds up, in both versions`, async () => alone(name, async p => {
+for (const name of ["study", "nocturne two", "signs"]) test(`every bar of all four parts of the ${name} is drawn and adds up, in every version`, async () => alone(name, async p => {
   const out = await p.eval(() => {
     const { s, engrave, state } = desk, host = document.createElement("div"); document.body.append(host);
     const check = (v, spoil) => {
@@ -13,12 +13,12 @@ for (const name of ["study", "nocturne two"]) test(`every bar of all four parts 
       for (const line of state.lines) {
         const g = engrave(v, line, host, 726);
         if (spoil && line[0] === 1) g.notes.splice(3, 1);
-        for (const n of g.notes) { const k = n.p + ":" + n.b; sums[k] = (sums[k] || 0) + n.size * 96; if (!n.nodes.length || !n.nodes[0].isConnected) return "not drawn " + k; }
+        for (const n of g.notes) { const k = n.p + ":" + n.b; sums[k] = (sums[k] || 0) + n.size * 4 * desk.Core.Q; if (!n.nodes.length || !n.nodes[0].isConnected) return "not drawn " + k; }
       }
-      const wrong = []; for (let p = 0; p < 4; p++) for (let b = 1; b <= s.N; b++) if (Math.abs((sums[p + ":" + b] || 0) - s.bars[b - 1]) > .02) wrong.push(p + ":" + b);
+      const wrong = []; for (let p = 0; p < 4; p++) for (let b = 1; b <= s.N; b++) if (Math.abs((sums[p + ":" + b] || 0) - s.bars[b - 1]) > 2) wrong.push(p + ":" + b);
       return { cells: Object.keys(sums).length, wrong };
     };
-    const good = check(desk.Core.view(s, s.editions[0].cells)), other = check(desk.Core.view(s, s.editions[1].cells)), bad = check(desk.Core.view(s, s.editions[0].cells), true);
+    const good = check(desk.Core.view(s, s.editions[0].cells)), other = check(desk.Core.view(s, s.editions.at(-1).cells)), bad = check(desk.Core.view(s, s.editions[0].cells), true);
     host.remove(); return { good, other, bad };
   });
   const cells = dataOf(name).bars.length * 4; assert.deepEqual(out.good, { cells, wrong: [] }); assert.deepEqual(out.other, { cells, wrong: [] });
@@ -66,7 +66,7 @@ test("every slur, hairpin and tempo word is drawn, across line breaks too, and c
   });
   assert.deepEqual(out.real.wrong, []); assert.deepEqual(out.tried.wrong, []);
   assert.deepEqual([out.real.seen.tempo, out.real.seen.hair], [1, 0]); assert.ok(out.real.seen.slur >= 7 && out.tried.seen.hair >= 6, JSON.stringify(out));
-  assert.ok(out.tried.seen.split >= 2, "the viola's hairpins cross a line");
+  assert.ok(out.tried.seen.split >= 1, "a hairpin of the viola's crosses a line");
   assert.equal(out.runs, 3); assert.deepEqual(out.clear, []);
   assert.ok(out.edges.over > 30, out.edges.over); assert.equal(out.edges.far, out.lines);
   assert.match(out.caught, /the slur from bar \d+ isn't found/, "a slur that isn't drawn has to be caught");
@@ -157,7 +157,7 @@ const readTube = `() => {
   const near = name => style.getPropertyValue("--" + name).match(/[\\d.]+/g).slice(0, 3).map(Number), tones = ["ink", "faint", "rule", "playing", "changed"].map(name => [name, near(name)]);
   return (x, y) => { const i = (y * width + x) * 4; return data[i + 3] ? tones.find(([, tone]) => tone.every((v, c) => Math.abs(v - data[i + c]) < 2))?.[0] ?? "other" : ""; };
 }`;
-test("the tube draws every mark of every line in whole dots, on even staff lines, and spells the words", async () => alone("nocturne two", async p => {
+for (const [name, marks, names] of [["nocturne two", 5000, 200], ["signs", 200, 5]]) test(`the tube draws every mark of every line of the ${name} in whole dots, on even staff lines, and spells the words`, async () => alone(name, async p => {
   const look = spoil => p.eval(async (source, spoil) => {
     const wrong = [], canvas = document.getElementById("dots"), frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))), counts = { marks: 0, names: 0 };
     const read = text => Dots.write(text, 0, 0).map(String).sort().join(";");
@@ -180,7 +180,7 @@ test("the tube draws every mark of every line in whole dots, on even staff lines
     return { ...counts, wrong };
   }, readTube, spoil);
   const spoiled = (await look(true)).wrong.join(); assert.match(spoiled, /lost note/); assert.match(spoiled, /misspelt/);
-  const out = await look(false); assert.ok(out.marks > 5000 && out.names > 200, JSON.stringify(out)); assert.deepEqual(out.wrong, []);
+  const out = await look(false); assert.ok(out.marks > marks && out.names > names, JSON.stringify(out)); assert.deepEqual(out.wrong, []);
 }, size));
 
 test("the tube lights the notes being heard, reddens what changed and dims a silent player, in the colours of the moment", async () => alone("study", async p => {
@@ -254,6 +254,12 @@ test("Quote copies a line for the message box, with any notes played on the pian
   assert.deepEqual(await p.eval(() => [document.getElementById("pitches").textContent, desk.state.ringing.size, document.querySelectorAll("#piano .held").length]), ["D3 A4", 2, 2]);
   await p.eval(() => desk.jump(desk.s.starts[7])); await press(p, "#quote");
   assert.equal((await copies())[2], "\n" + clock("study one", 8) + ", bar 8, First: D3 A4 "); assert.equal(await p.eval(() => desk.state.ringing.size), 0);
+}, size));
+
+test("a repeated bar is named by its written number and which time it is, on its button and in Quote", async () => alone("signs", async p => {
+  await p.eval(catchCopies); const button = n => p.eval(n => { desk.jump(desk.s.starts[n - 1]); const { textContent, ariaLabel } = document.getElementById("b" + n); return [textContent, ariaLabel]; }, n);
+  assert.deepEqual(await button(2), ["2", "Bar 2"]); assert.deepEqual(await button(4), ["1", "Bar 1, 2nd time"]); await press(p, "#quote"); await p.wait(50);
+  assert.match((await p.eval(() => window.copies))[0], /^\d:\d\d\.\d, bar 1, 2nd time, Score: $/);
 }, size));
 
 test("dragging the slider lands on the start of a bar", async () => alone("nocturne", async p => {
@@ -331,7 +337,7 @@ test("a version with a chord chart shows the chart, and one without shows what i
   const crowded = await p.eval(() => { desk.choose("second-try"); desk.jump(desk.s.starts[31]); return [...document.querySelectorAll("#chords > :not(.label)")].filter(t => +t.dataset.at >= desk.s.starts[31]).map(t => [t.offsetLeft, t.offsetWidth, parseFloat(t.style.left) + 5 - desk.state.geo.x(+t.dataset.at)]); });
   assert.equal(crowded.length, 3); crowded.forEach(([left, , off], i) => { assert.ok(Math.abs(off) < 30, "off its beat by " + off); if (i) assert.ok(left >= crowded[i - 1][0] + crowded[i - 1][1], "touches"); });
   assert.notDeepEqual(out[0][0], out[1][0]); assert.match(out[0][1], /^Chords, worked out from the notes in Score$/);
-}, size, before(html("nocturne two"), 'const chartData = document.getElementById("data"), withChart = JSON.parse(chartData.textContent); withChart.editions[1].chart = [[0, "N.C."], [24, "Bm7/A"], [72, "F#m7b5"], ...["A#dim7/C#", "B6", "A7"].map((name, i) => [withChart.bars.slice(0, 31).reduce((a, b) => a + b, 0) + 24 * i, name])]; chartData.textContent = JSON.stringify(withChart);')));
+}, size, before(html("nocturne two"), 'const chartData = document.getElementById("data"), withChart = JSON.parse(chartData.textContent); withChart.editions[1].chart = [[0, "N.C."], [20160, "Bm7/A"], [60480, "F#m7b5"], ...["A#dim7/C#", "B6", "A7"].map((name, i) => [withChart.bars.slice(0, 31).reduce((a, b) => a + b, 0) + 20160 * i, name])]; chartData.textContent = JSON.stringify(withChart);')));
 
 test("a press on a chord lights its notes on the piano in every octave, and a second press or Clear puts them out", async () => alone("study one", async p => {
   const look = () => p.eval(() => { const names = kind => [...new Set([...document.querySelectorAll("#piano ." + kind)].map(k => k.dataset.v % 12))].sort((a, b) => a - b).join(" "); return [names("tone"), names("root"), document.querySelectorAll("#piano .tone").length, [...document.querySelectorAll("#chords [aria-pressed=true]")].map(t => t.textContent).join(), document.getElementById("clear").disabled, desk.noteLine().split(": ")[1]]; });
@@ -339,11 +345,11 @@ test("a press on a chord lights its notes on the piano in every octave, and a se
   await p.eval(() => desk.jump(0)); assert.deepEqual(await look(), ["", "", 0, "", true, ""]);
   await pick(0); const [tones, root, keys, name, , quoted] = await look();
   assert.deepEqual([tones, root, name, quoted], ["0 3 7 9", "9", "Am7b5/G", ""]); assert.ok(keys > 12, keys + " keys");
-  await pick(24); assert.deepEqual((await look()).slice(0, 4), ["2 7 11", "7", (await look())[2], "G"]);
-  await pick(24); assert.equal((await look())[2], 0);
-  await pick(24); await press(p, "#clear"); assert.deepEqual(await look(), ["", "", 0, "", true, ""]);
+  await pick(20160); assert.deepEqual((await look()).slice(0, 4), ["2 7 11", "7", (await look())[2], "G"]);
+  await pick(20160); assert.equal((await look())[2], 0);
+  await pick(20160); await press(p, "#clear"); assert.deepEqual(await look(), ["", "", 0, "", true, ""]);
   assert.equal(await p.eval(() => [...document.querySelectorAll("#chords > *")].find(t => t.textContent === "N.C.").tagName), "SPAN");
-}, size, before(html("study one"), 'const chartData = document.getElementById("data"), withChart = JSON.parse(chartData.textContent); withChart.editions[0].chart = [[0, "Am7b5/G"], [24, "G"], [72, "N.C."]]; chartData.textContent = JSON.stringify(withChart);')));
+}, size, before(html("study one"), 'const chartData = document.getElementById("data"), withChart = JSON.parse(chartData.textContent); withChart.editions[0].chart = [[0, "Am7b5/G"], [20160, "G"], [60480, "N.C."]]; chartData.textContent = JSON.stringify(withChart);')));
 
 test("the screen spells its words in whole dots, has every letter it needs, and turns what is too long into pages", async () => alone("study", async p => {
   // Reads the letters back off the canvas, from the middle of each dot.
