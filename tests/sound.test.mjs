@@ -179,6 +179,36 @@ test("Quote names the loop, and a press on a name plays that player alone and na
   assert.equal(await p.eval(() => document.getElementById("against").textContent), "Recording can't solo Cello");
 }, size, before(html("study"), PERFORMED)));
 
+test("mute leaves the other players and piano sounding, and solo temporarily takes its place", async () => alone("study", async p => {
+  const mute = n => press(p, `#mutes button:nth-child(${n})`);
+  const keys = () => p.eval(() => [...document.querySelectorAll("#mutes button")].map(b => b.disabled ? "off" : b.ariaPressed));
+  const solo = () => p.eval(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "1" })));
+  const heard = async () => {
+    // Wait for the audio clock to advance through the fade, including a cold start.
+    const until = await p.eval(() => deck.state.ac.currentTime + .06);
+    for (let i = 0; i < 80 && await p.eval(() => deck.state.ac.currentTime) < until; i++) await p.wait(25);
+    return p.eval(() => deck.state.band.on ? deck.state.band.buses.map(b => Math.round(b.gain.value)) : !deck.tape.paused && "file");
+  };
+  assert.deepEqual(await keys(), ["false", "false", "false", "false"]);
+  await press(p, "#play"); assert.equal(await heard(), "file");
+  await mute(1); assert.deepEqual(await heard(), [0, 1, 1, 1]);
+  assert.match(await p.eval(() => deck.noteLine()), /, without Violin I: $/);
+  await p.eval(() => { window.began = deck.state.band.at; });
+  await mute(3); assert.deepEqual(await heard(), [0, 1, 0, 1]);
+  await solo(); assert.deepEqual(await heard(), [1, 0, 0, 0]);
+  await solo(); assert.deepEqual(await heard(), [0, 1, 0, 1]);
+  assert.ok(await p.eval(() => deck.state.band.at === window.began));
+  await p.eval(() => deck.choose("recording")); assert.equal(await heard(), "file");
+  assert.deepEqual(await keys(), ["off", "off", "off", "off"]);
+  assert.match(await p.eval(() => deck.noteLine()), /, Recording: $/);
+  await p.eval(() => deck.choose("first")); await press(p, "#next"); assert.deepEqual(await heard(), [0, 1, 0, 1]);
+  await mute(2); await mute(4); assert.deepEqual(await heard(), [0, 0, 0, 0]);
+  await pianoKey(p, 62); assert.match(await p.eval(() => deck.noteLine()), /all players muted: D4 beat/);
+  await p.eval(() => deck.choose(deck.state.top.key));
+  for (const n of [1, 2, 3, 4]) await mute(n);
+  assert.equal(await heard(), "file");
+}, size, before(html("study"), PERFORMED)));
+
 test("the metronome clicks on the beats of the recording as it is heard, and only while it is on", async () => alone("nocturne", async p => {
   const out = await p.eval(async () => {
     const wait = ms => new Promise(ok => setTimeout(ok, ms)), RATE = 8000, SIZE = 32768, { s } = deck;

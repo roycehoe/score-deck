@@ -16,6 +16,10 @@ const editions = s.editions.map(e => ({ ...e, view: Core.view(s, e.cells) }));
 const top = editions.at(-1), versions = [...($("recording") ? [{ key: "recording", label: "Recording" }] : []), ...editions];
 // What is heard and which score is on screen. They differ while the recording plays.
 let key = top.key, shown = top, pos = 0, playing = false, looping = false, lo = 1, hi = 1, loopStart = 0, rate = 1, alone = null;
+let muted = [];
+const muting = () => key !== "recording" && alone === null && muted.length > 0;
+const audible = p => alone === null ? !muted.includes(p) : p === alone;
+const players = chosen => new Intl.ListFormat("en-GB").format(NAMES.filter((_, p) => chosen(p)));
 /** The edition one step earlier, which the red notes compare against. */
 const before = edition => editions[editions.indexOf(edition) - 1];
 const barAt = u => s.bar(Math.min(u, s.end - NEAR));
@@ -154,7 +158,7 @@ const band = {
     const list = Core.played(shown.view).map(n => ({ ...n, a: s.seconds(n.on), z: s.seconds(n.off), rate }));
     const out = new GainNode(ac, { gain: key === top.key ? topFromNotes : trim(key) }); out.connect(programme);
     Object.assign(band, { on: true, list, next: 0, sec, rate, at, out, buses: wire(ac, out) });
-    band.buses.forEach((bus, p) => { bus.gain.value = alone === null || alone === p ? 1 : 0; });
+    band.buses.forEach((bus, p) => { bus.gain.value = audible(p) ? 1 : 0; });
     for (const n of list) if (n.a < sec - .001 && n.z > sec + .03) band.start(n, at, (n.z - sec) / rate, (sec - n.a) / rate);
     band.next = list.findIndex(n => n.a >= sec - .001);
     if (band.next < 0) band.next = list.length;
@@ -247,8 +251,8 @@ const metronome = {
 };
 
 // ---------------------------------------------------------------- transport
-/** Whether what plays is a sound file. The newest version may have a finished performance, and one player alone comes from its notes instead. */
-const taped = () => key === "recording" || (key === top.key && !!performanceTrack && alone === null);
+/** Whether what plays is a sound file. Solo and mute need the individual players, so they play from the notes even with a finished performance. */
+const taped = () => key === "recording" || (key === top.key && !!performanceTrack && alone === null && !muted.length);
 let ticket = 0, startedAt = 0;
 /** The place being heard. The filter holds the sound back, so just after a start nothing has come through it yet. */
 const heard = () => Math.max(startedAt, (taped() ? tape.currentTime : band.now()) - tone.late * rate);
@@ -310,6 +314,7 @@ function tellState() {
   const tune = timed().filter(note => note.heard === listeningTo()), doing = [
     looping && (lo === hi ? `Looping bar ${s.name(lo)}` : `Looping bars ${s.name(lo)} to ${s.name(hi)}`),
     registers.length && `${DOING[mode]} sound ${Core.stretch(registers)}`,
+    muting() && (muted.length === NAMES.length ? "All players muted" : "Playing " + players(audible)),
     alone !== null && (taped() ? `Recording can't solo ${NAMES[alone]}` : `${NAMES[alone]} alone`),
   ].filter(Boolean);
   $("against").textContent = loopStart ? `Loop from ${s.name(loopStart)}. A-B at last bar`
@@ -467,7 +472,7 @@ function renderLine() {
   for (let p = 0; p < 4; p++) { const r = v.at(p, line[0])[0]; for (const n of v.into({ p, b: line[0], i: 0, r })) { const x = geo.notes.find(q => q.p === p).left, y = geo.y(p, n) + 6; $("under").append(SVG("path", { "data-p": p, d: `M${x - 12} ${y}Q${x - 6.5} ${y + 5} ${x - 1} ${y}`, fill: "none", stroke: "currentColor", "stroke-width": 1.1 })); } }
   renderChords();
   picture = Tube.picture({ svg: $("staff").querySelector("svg"), under: $("under"), staffs: geo.staffs, zoom: scale(), down: $("stave").getBoundingClientRect().top - $("dots").getBoundingClientRect().top, HIDDEN: Core.HIDDEN });
-  activeBar = 0; activeTick = activeChord = ""; showAlone();
+  activeBar = 0; activeTick = activeChord = ""; showPlayers();
 }
 // ---------------------------------------------------------------- the score's tube
 // The page draws the score in dots over the engraved one, which is there but can't be seen. Its colours are the style sheet's.
@@ -710,8 +715,13 @@ function paintScreen() {
 }
 const spelled = note => s.spell(note.midi, barAt(note.at ?? pos));
 const chordName = () => { const keys = played.filter(note => note.stacked).map(note => note.midi); return keys.length ? Core.chord(keys, pitch => s.spell(60 + pitch, barAt(pos)).slice(0, -1)) : ""; };
-/** What is being heard, as Quote names it: the version, then the player if one is chosen. */
-const listeningTo = () => versions.find(v => v.key === key).label + (alone === null ? "" : ", " + NAMES[alone]);
+/** Quote names the version and any solo or missing parts. */
+function listeningTo() {
+  const label = versions.find(v => v.key === key).label;
+  if (alone !== null) return label + ", " + NAMES[alone];
+  if (!muting()) return label;
+  return label + (muted.length === NAMES.length ? ", all players muted" : ", without " + players(p => muted.includes(p)));
+}
 /** The notes played along with the music, in the order of the score. Going round a loop again and playing the same thing adds nothing. */
 function timed() {
   const list = played.filter(note => note.at !== undefined).sort((a, b) => a.at - b.at);
@@ -782,7 +792,7 @@ async function quoteMoment() {
 $("quote").onclick = quoteMoment;
 
 // ---------------------------------------------------------------- putting it together
-/** A row of keys where one is always on. */
+/** A row of keys with a lamp for each selection. */
 function selector(id, options, chosen, pick) {
   $(id).replaceChildren(...options.map(({ key, label }) => {
     const button = el("button", { textContent: label, onclick: () => pick(key) });
@@ -808,20 +818,31 @@ function tune(newMode, newRegisters) {
   showTone(); tellState();
   if (playing) start();
 }
-/** Hear one player alone, or everyone again. A recording can't be taken apart, so there it only names the player in Quote. */
-function hearAlone(p) {
+/** A solo takes precedence until the name is pressed again. On the recording it only names the player in Quote. */
+function hearAlone(p) { listen(p === alone ? null : p, muted); }
+function mute(p) {
+  listen(null, muted.includes(p) ? muted.filter(other => other !== p) : [...muted, p]);
+}
+/** Fade the players in place. Only a change to or from the finished performance needs a restart. */
+function listen(solo, mutes) {
   sync();
-  const resume = playing;
-  halt(); alone = p === alone ? null : p;
-  showAlone(); tellState();
-  if (resume) start(); else draw();
+  const file = taped();
+  alone = solo; muted = mutes;
+  showPlayers(); tellState();
+  if (playing && file !== taped()) return start();
+  if (playing && !file) band.buses.forEach((bus, p) => bus.gain.setTargetAtTime(audible(p) ? 1 : 0, ac.currentTime, .005));
+  draw();
 }
 const nameTags = () => [...$("staff").querySelectorAll(".abcjs-voice-name")];
-/** Mark the player who is alone, and fade what the others have while they are silent. */
-function showAlone() {
+/** Keep the mute selections through a solo or a switch to the recording. */
+function showPlayers() {
+  for (const button of $("mutes").children) {
+    button.disabled = key === "recording";
+    button.ariaPressed = String(!button.disabled && muted.includes(+button.dataset.key));
+  }
   nameTags().forEach((tag, p) => tag.classList.toggle("alone", p === alone));
   for (let p = 0; p < 4; p++) {
-    const silent = alone !== null && !taped() && p !== alone;
+    const silent = !taped() && !audible(p);
     // Everything drawn for a player except the staff itself, its clef and key, the barlines and the bracket.
     for (const mark of $("stave").querySelectorAll(`.abcjs-v${p}:not(.abcjs-staff, .abcjs-staff-extra, .abcjs-bar, .abcjs-bracket, [class="abcjs-v${p}"]), #stave [data-p="${p}"]`)) mark.classList.toggle("silent", silent);
   }
@@ -856,6 +877,7 @@ document.addEventListener("click", e => { if (e.detail) document.activeElement.b
 document.title = data.title;
 $("seek").max = data.clock.at(-1); $("total").textContent = time(Math.round(data.clock.at(-1)));
 $("ticks").append(...themes.map(({ at }) => { const tick = el("i"); tick.style.left = s.seconds(at) / data.clock.at(-1) * 100 + "%"; return tick; }));
+selector("mutes", NAMES.map((label, key) => ({ key, label })), muted, mute);
 showVersions(); showSpeeds(); showTone(); tellState(); show(false);
 // Words are measured as the score is laid out, so its font has to be ready first.
 await Promise.all(["", "italic ", "bold "].map(style => document.fonts.load(style + "14px \"Score text\""))).catch(() => {});
@@ -878,9 +900,10 @@ if (window.parent !== window) {
 }
 
 /** How the deck is set, and a way to set it so again when the page is loaded afresh. The version isn't kept, so a new one is heard first. */
-const settings = () => ({ pos, rate, mode, registers, loop: looping && [lo, hi], light: $("light").ariaPressed === "true", metronome: metronome.on });
+const settings = () => ({ pos, rate, mode, registers, muted, loop: looping && [lo, hi], light: $("light").ariaPressed === "true", metronome: metronome.on });
 function restore(kept) {
   pos = clamp(kept.pos, 0, s.end - Q / 24); setSpeed(kept.rate); tune(kept.mode, kept.registers);
+  if (kept.muted?.length) listen(null, kept.muted);
   if (kept.loop && kept.loop[1] <= s.N) { [lo, hi] = kept.loop; looping = true; showLoop(); }
   if (kept.light) $("light").click();
   if (kept.metronome) pressMetronome();
